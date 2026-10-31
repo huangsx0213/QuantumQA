@@ -48,6 +48,8 @@ export function finalizeRunCompletion(
     caseId: string;
     refinedSteps?: unknown[];
     replayReport?: unknown;
+    incomplete?: boolean;
+    incompleteReason?: string;
   },
 ): { suiteId: string; caseId: string } {
   const { repository, sseGateway } = deps;
@@ -118,6 +120,14 @@ export function finalizeRunCompletion(
     caseId: caseId || undefined,
     replayReport,
   });
+
+  if (params.incomplete) {
+    const errorMsg = params.incompleteReason || 'Recording incomplete';
+    repository.updateRunStatus(runId, 'failed', errorMsg);
+    sseGateway.emit(runId, 'run:error', { runId, error: errorMsg });
+    return { suiteId, caseId };
+  }
+
   repository.updateRunStatus(runId, 'completed');
 
   // 编译管线（docs/07 阶段 D）：录制会话已结束、浏览器已关闭，

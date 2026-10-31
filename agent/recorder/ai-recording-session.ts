@@ -822,8 +822,10 @@ export class AIRecordingSession {
           ? `${nlStep.action}${dataSuffix} (Context: ${observeHint})`
           : `${nlStep.action}${dataSuffix}`;
         console.log(`[ACT|step:${nlStepIndex}|attempt:${attempt}] instruction: ${actInstruction}`);
-        log('info', `act attempt ${attempt}: ${actInstruction}`);
-        await this.withStepTimeout('act', this.stagehand!.act(actInstruction, { page }));
+        const actResult: any = await this.withStepTimeout('act', this.stagehand!.act(actInstruction, { page }));
+        if (actResult && typeof actResult === 'object' && actResult.success === false) {
+          throw new Error(actResult.message || 'Stagehand act returned success=false');
+        }
         actSuccess = true;
         console.log(`[ACT|step:${nlStepIndex}|attempt:${attempt}] succeeded`);
         log('info', `act attempt ${attempt}: succeeded`);

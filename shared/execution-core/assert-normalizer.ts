@@ -107,6 +107,8 @@ function findMergeTarget(
     if (assertSel && canonicalSelector(s) === assertSel) {
       return { index: i, step: s };
     }
+    // G04: Do not merge across intervening actions on other elements/targets
+    break;
   }
   return null;
 }

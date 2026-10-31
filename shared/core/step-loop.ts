@@ -15,7 +15,8 @@ export async function executeSteps(
   deps: ExecutorDeps,
   depth: number,
   onEnvVarExtracted?: (name: string, value: string) => void,
-): Promise<void> {
+): Promise<{ hasSoftFailure: boolean }> {
+  let hasSoftFailure = false;
   for (let i = 0; i < steps.length; i++) {
     if (signal.aborted) throw new Error('Execution aborted');
 
@@ -33,15 +34,19 @@ export async function executeSteps(
     }
 
     if (step.action === 'runModule') {
-      await executeModuleStep(step, context, payload, logger, signal, uiExecutor, deps, depth, indent, onEnvVarExtracted);
+      const modRes = await executeModuleStep(step, context, payload, logger, signal, uiExecutor, deps, depth, indent, onEnvVarExtracted);
+      if (modRes?.hasSoftFailure) hasSoftFailure = true;
     } else if (step.action.trim() === 'waitForTimeout') {
       await executeWaitStep(step, context, logger, indent);
     } else if (step.action.startsWith('api')) {
-      await executeApiStepAction(step, context, payload, logger, deps, indent, onEnvVarExtracted);
+      const apiRes = await executeApiStepAction(step, context, payload, logger, deps, indent, onEnvVarExtracted);
+      if (apiRes?.hasSoftFailure) hasSoftFailure = true;
     } else {
-      await executeUiStepAction(step, context, payload, logger, signal, uiExecutor, indent, onEnvVarExtracted);
+      const uiRes = await executeUiStepAction(step, context, payload, logger, signal, uiExecutor, indent, onEnvVarExtracted);
+      if (uiRes?.hasSoftFailure) hasSoftFailure = true;
     }
   }
+  return { hasSoftFailure };
 }
 
 async function executeModuleStep(
@@ -79,10 +84,11 @@ async function executeModuleStep(
   } catch { /* not JSON — ignore */ }
 
   const childContext = context.createChildContext(moduleDefaults, overrides);
-  await executeSteps(module.steps || [], childContext, payload, logger, signal, uiExecutor, deps, depth + 1, onEnvVarExtracted);
+  const childRes = await executeSteps(module.steps || [], childContext, payload, logger, signal, uiExecutor, deps, depth + 1, onEnvVarExtracted);
 
   context.mergeChildExtractedVars(childContext, step.namespace);
   logger.log({ stepId: step.id, status: 'PASS', message: `${indent}✅ Module Completed: ${module.name}` });
+  return childRes;
 }
 
 async function executeWaitStep(
@@ -118,7 +124,9 @@ async function executeApiStepAction(
   try {
     result = await deps.executeApiStep(step, context, payload.assets, payload.request.environment, logger, indent, onEnvVarExtracted);
 
-    const isSuccess = result.status >= 200 && result.status < 400;
+    const statusAssertion = step.assertions?.find(a => a.source === 'API_STATUS');
+    const statusAssertionPassed = Boolean(statusAssertion && !result.assertionLogs.some(log => log.source === 'API_STATUS' && log.status === 'FAIL'));
+    const isSuccess = statusAssertionPassed || (result.status >= 200 && result.status < 400);
 
     logger.log({
       stepId: step.id,
@@ -156,14 +164,22 @@ async function executeApiStepAction(
       throw err;
     }
 
-    if (anyAssertionFailed && step.failureStrategy !== 'soft') {
-      const failureLog = result.assertionLogs.find(log => log.status === 'FAIL');
-      const err = new Error(failureLog?.message.trim().replace(/^❌\s*/, '') || 'Assertion Failed');
+    if (anyAssertionFailed) {
+      if (step.failureStrategy !== 'soft') {
+        const failureLog = result.assertionLogs.find(log => log.status === 'FAIL');
+        const err = new Error(failureLog?.message.trim().replace(/^❌\s*/, '') || 'Assertion Failed');
+        (err as any).isAssertionFailure = true;
+        throw err;
+      }
+      const err = new Error('Assertion Failed (soft)');
       (err as any).isAssertionFailure = true;
       throw err;
     }
+    return { hasSoftFailure: false };
   } catch (error) {
-    if (shouldSwallowAssertion(error, step.failureStrategy)) return;
+    if (shouldSwallowAssertion(error, step.failureStrategy)) {
+      return { hasSoftFailure: true };
+    }
 
     const msg = error instanceof Error ? error.message : String(error);
     if (isAssertionFailure(error) || (error instanceof Error && msg.startsWith('API request failed:'))) {
@@ -248,8 +264,9 @@ async function executeUiStepAction(
     if (logger && uiResult.logs) {
       uiResult.logs.forEach(log => logger.log({ ...log, stepId: step.id }));
     }
+    return { hasSoftFailure: false };
   } catch (error) {
-    if (shouldSwallowAssertion(error, step.failureStrategy)) return;
+    if (shouldSwallowAssertion(error, step.failureStrategy)) return { hasSoftFailure: true };
     if (isAssertionFailure(error)) throw error;
 
     const msg = error instanceof Error ? error.message : String(error);

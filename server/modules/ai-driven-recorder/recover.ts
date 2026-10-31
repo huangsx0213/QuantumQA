@@ -31,7 +31,14 @@ export interface RecoverDeps {
   /** 测试注入：finalize 收尾；默认 finalizeRunCompletion */
   finalize?: (
     deps: { repository: AiDrivenRecorderRepository; sseGateway: SSEGateway },
-    params: { runId: string; suiteId: string; caseId: string; refinedSteps: TestStep[] },
+    params: {
+      runId: string;
+      suiteId: string;
+      caseId: string;
+      refinedSteps: TestStep[];
+      incomplete?: boolean;
+      incompleteReason?: string;
+    },
   ) => unknown;
 }
 
@@ -116,6 +123,8 @@ export function recoverInterruptedRuns(deps: RecoverDeps): number {
           suiteId: run.result_suite_id,
           caseId: run.result_case_id,
           refinedSteps: steps,
+          incomplete: true,
+          incompleteReason: 'Recording interrupted (connection lost, recovered partial draft)',
         },
       );
       recovered++;

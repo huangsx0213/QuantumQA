@@ -48,15 +48,18 @@ export async function executeSingleCase(
   try {
     if (suite.setupSteps && suite.setupSteps.length > 0) {
       logger.log({ stepId: 'suite-setup', status: 'INFO', message: '⚙️ Running Suite Setup Steps' });
-      await executeSteps(suite.setupSteps, context, payload, logger, signal, uiExecutor, deps, 0, onEnvVarExtracted);
+      const setupRes = await executeSteps(suite.setupSteps, context, payload, logger, signal, uiExecutor, deps, 0, onEnvVarExtracted);
+      if (setupRes?.hasSoftFailure) passed = false;
     }
 
     if (testCase.setupSteps && testCase.setupSteps.length > 0) {
       logger.log({ stepId: 'case-setup', status: 'INFO', message: '⚙️ Running Case Setup Steps' });
-      await executeSteps(testCase.setupSteps, context, payload, logger, signal, uiExecutor, deps, 0, onEnvVarExtracted);
+      const caseSetupRes = await executeSteps(testCase.setupSteps, context, payload, logger, signal, uiExecutor, deps, 0, onEnvVarExtracted);
+      if (caseSetupRes?.hasSoftFailure) passed = false;
     }
 
-    await executeSteps(testCase.steps, context, payload, logger, signal, uiExecutor, deps, 0, onEnvVarExtracted);
+    const stepsRes = await executeSteps(testCase.steps, context, payload, logger, signal, uiExecutor, deps, 0, onEnvVarExtracted);
+    if (stepsRes?.hasSoftFailure) passed = false;
 
   } catch (error) {
     passed = false;

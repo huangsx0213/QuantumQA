@@ -1,0 +1,94 @@
+﻿{
+    "formatVersion":  1,
+    "installedOn":  "2026-10-29",
+    "installationMethod":  "official-github-commit-archives",
+    "globalDirectory":  "C:\\Users\\vhuang1\\.config\\opencode\\skills",
+    "backupDirectory":  "C:\\Users\\vhuang1\\AppData\\Local\\Temp\\opencode\\skills-backup-20261029-201928-797",
+    "skillCount":  27,
+    "verifiedSourceFileCount":  252,
+    "sources":  [
+                    {
+                        "repository":  "https://github.com/obra/superpowers",
+                        "branch":  "main",
+                        "commit":  "2ce8aa15d05bd57213e6f746f953aafb7ded7a8b",
+                        "skills":  [
+                                       "brainstorming",
+                                       "dispatching-parallel-agents",
+                                       "executing-plans",
+                                       "finishing-a-development-branch",
+                                       "receiving-code-review",
+                                       "requesting-code-review",
+                                       "subagent-driven-development",
+                                       "systematic-debugging",
+                                       "test-driven-development",
+                                       "using-git-worktrees",
+                                       "using-superpowers",
+                                       "verification-before-completion",
+                                       "writing-plans",
+                                       "writing-skills"
+                                   ]
+                    },
+                    {
+                        "repository":  "https://github.com/vercel-labs/agent-skills",
+                        "branch":  "main",
+                        "commit":  "1a2c79d4e6c4a2283dc2c614b6538cbe1ed5ca62",
+                        "skills":  [
+                                       "vercel-react-best-practices",
+                                       "vercel-composition-patterns",
+                                       "web-design-guidelines"
+                                   ]
+                    },
+                    {
+                        "repository":  "https://github.com/anthropics/skills",
+                        "branch":  "main",
+                        "commit":  "ca45fc496a3436251f191354091d557da31c15b5",
+                        "skills":  [
+                                       "frontend-design"
+                                   ]
+                    },
+                    {
+                        "repository":  "https://github.com/currents-dev/playwright-best-practices-skill",
+                        "branch":  "main",
+                        "commit":  "283d5cbc5d11aac1abda058b16ad22c317d54dc0",
+                        "skills":  [
+                                       "playwright-best-practices"
+                                   ]
+                    },
+                    {
+                        "repository":  "https://github.com/mattpocock/skills",
+                        "branch":  "main",
+                        "commit":  "a496f5513d4a4cf889bc48e189e579f4b0bdf6aa",
+                        "skills":  [
+                                       "codebase-design",
+                                       "improve-codebase-architecture",
+                                       "grilling"
+                                   ]
+                    },
+                    {
+                        "repository":  "https://github.com/cloudflare/security-audit-skill",
+                        "branch":  "main",
+                        "commit":  "c1c8a8c1471069fb0e188eeaff69b8e8db6564a8",
+                        "skills":  [
+                                       "security-audit"
+                                   ]
+                    },
+                    {
+                        "repository":  "https://github.com/wshobson/agents",
+                        "branch":  "main",
+                        "commit":  "0874a27b17a22e2b7c2e2bcd725768e0803cad06",
+                        "skills":  [
+                                       "javascript-testing-patterns"
+                                   ]
+                    },
+                    {
+                        "repository":  "https://github.com/langchain-ai/langchain-skills",
+                        "branch":  "main",
+                        "commit":  "126c384d8552dcb476b226c244172186cc3f4328",
+                        "skills":  [
+                                       "langgraph-fundamentals",
+                                       "langgraph-persistence",
+                                       "langgraph-human-in-the-loop"
+                                   ]
+                    }
+                ]
+}

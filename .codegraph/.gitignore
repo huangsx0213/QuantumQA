@@ -1,8 +1,6 @@
-# CodeGraph data files
-# These are local to each machine and should not be committed
-
-# Database
+# Keep the main index available to Git; ignore local SQLite files.
 *.db
+!/codegraph.db
 *.db-wal
 *.db-shm
 

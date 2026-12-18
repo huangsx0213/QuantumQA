@@ -1,0 +1,86 @@
+﻿[
+    {
+        "source":  "https://github.com/langchain-ai/langchain-skills.git",
+        "commit":  "0bcf6cae1656b34312d653cbed319982fee79e46",
+        "skills":  [
+                       {
+                           "id":  "langchain-build-agent",
+                           "path":  "skills/langchain-build-agent"
+                       }
+                   ]
+    },
+    {
+        "source":  "https://github.com/obra/superpowers.git",
+        "commit":  "522986dabe61efd8bee711a6ffe30df679cf6195",
+        "skills":  [
+                       {
+                           "id":  "brainstorming",
+                           "path":  "skills/brainstorming"
+                       },
+                       {
+                           "id":  "writing-plans",
+                           "path":  "skills/writing-plans"
+                       },
+                       {
+                           "id":  "executing-plans",
+                           "path":  "skills/executing-plans"
+                       },
+                       {
+                           "id":  "test-driven-development",
+                           "path":  "skills/test-driven-development"
+                       },
+                       {
+                           "id":  "systematic-debugging",
+                           "path":  "skills/systematic-debugging"
+                       },
+                       {
+                           "id":  "verification-before-completion",
+                           "path":  "skills/verification-before-completion"
+                       },
+                       {
+                           "id":  "receiving-code-review",
+                           "path":  "skills/receiving-code-review"
+                       },
+                       {
+                           "id":  "using-git-worktrees",
+                           "path":  "skills/using-git-worktrees"
+                       },
+                       {
+                           "id":  "subagent-driven-development",
+                           "path":  "skills/subagent-driven-development"
+                       },
+                       {
+                           "id":  "requesting-code-review",
+                           "path":  "skills/requesting-code-review"
+                       },
+                       {
+                           "id":  "finishing-a-development-branch",
+                           "path":  "skills/finishing-a-development-branch"
+                       }
+                   ]
+    },
+    {
+        "source":  "https://github.com/vercel-labs/agent-skills.git",
+        "commit":  "18e8440f8e9eebe072fe1617bf19af957e942a97",
+        "skills":  [
+                       {
+                           "id":  "vercel-react-best-practices",
+                           "path":  "skills/react-best-practices"
+                       },
+                       {
+                           "id":  "vercel-composition-patterns",
+                           "path":  "skills/composition-patterns"
+                       }
+                   ]
+    },
+    {
+        "source":  "https://github.com/currents-dev/playwright-best-practices-skill.git",
+        "commit":  "0b75b5835a87de1fdd202ba965f3bc5a27738fdf",
+        "skills":  [
+                       {
+                           "id":  "playwright-best-practices",
+                           "path":  "playwright-best-practices"
+                       }
+                   ]
+    }
+]

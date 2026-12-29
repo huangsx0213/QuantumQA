@@ -371,8 +371,9 @@ function requirementCacheScope(
   projectId: string,
   htmlKnowledge: ResolvedHtmlKnowledgeRuntime | undefined,
 ): string {
-  return htmlKnowledge
-    ? `${projectId}:${runId}:${htmlKnowledge.reference.knowledgeSetId}:${htmlKnowledge.reference.requirementSnapshotHash}`
-    : projectId;
+  // 缓存 key 必须包含 runId，否则 reqDetailCache / flowDetailCache 会按项目
+  // 共享，跨 run（尤其是并发 run）下会串数据。无论是否有 htmlKnowledge，
+  // 都把 runId 带入 key，并在 run 结束/批次结束通过 clearQueryCache() 回收。
+  return `${projectId}:${runId}${htmlKnowledge ? `:${htmlKnowledge.reference.knowledgeSetId}:${htmlKnowledge.reference.requirementSnapshotHash}` : ''}`;
 }
 

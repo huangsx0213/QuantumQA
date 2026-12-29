@@ -85,7 +85,8 @@ export function makeCheckpoint(checkpointNum: number) {
         });
       }
 
-      const { stats } = summarizeQualityOutputs([state]);
+      const totalBatches = state.batchContext?.totalBatches ?? 1;
+      const { stats } = summarizeQualityOutputs([state], totalBatches);
       if (stats.batchesWithGaps > 0) {
         log.warn(`Quality gaps: ${stats.totalCases} exportable, ${stats.rejectedCount} rejected, ${stats.missingCount} missing conditions`);
       }
@@ -158,13 +159,16 @@ export function makeCheckpoint(checkpointNum: number) {
         });
       }
       case 3: {
-        log.success('EXIT ── test generation complete');
+        const totalBatches = state.batchContext?.totalBatches ?? 1;
+        const { stats } = summarizeQualityOutputs([state], totalBatches);
+        log.success(`EXIT ── test generation complete (qualityGaps=${stats.batchesWithGaps > 0})`);
         return new Command({
           goto: NEXT_AGENT[checkpointNum],
           update: {
             finalTestCases: (response?.cases ?? state.finalTestCases ?? []) as any,
             coverageMatrix: (response?.matrix ?? state.coverageMatrix) as any,
             humanReviewFeedback: response?.feedback ?? '',
+            qualityGaps: stats.batchesWithGaps > 0,
           },
         });
       }

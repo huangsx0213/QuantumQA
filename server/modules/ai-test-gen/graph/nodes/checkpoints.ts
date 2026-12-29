@@ -85,7 +85,8 @@ export function makeCheckpoint(checkpointNum: number) {
         });
       }
 
-      const { stats } = summarizeQualityOutputs([state]);
+      const totalBatches = state.batchContext?.totalBatches ?? 1;
+      const { stats } = summarizeQualityOutputs([state], totalBatches);
       if (stats.batchesWithGaps > 0) {
         log.warn(`Quality gaps: ${stats.totalCases} exportable, ${stats.rejectedCount} rejected, ${stats.missingCount} missing conditions`);
       }

@@ -2,6 +2,7 @@ import { Command, interrupt } from '@langchain/langgraph';
 import { PHASE_BY_CHECKPOINT } from '../state';
 import type { TestGenState, Phase } from '../state';
 import { Log } from '../../../../shared/services/logger.ts';
+import { summarizeQualityOutputs } from 'shared/recording/test-gen-results.ts';
 
 interface CheckpointInterruptPayload {
   checkpointNumber: number;
@@ -39,22 +40,27 @@ export function makeCheckpoint(checkpointNum: number) {
     const phase = PHASE_BY_CHECKPOINT[checkpointNum] ?? `checkpoint_${checkpointNum}` as Phase;
 
     if (state.mode === 'auto') {
-      // Forward-only flow: coverage gaps surface in the coverage report / review
-      // queue rather than re-running the LLM (no backward repair loops).
-      if (checkpointNum === 1) {
-        const conditions = state.testConditions ?? [];
-        // Self-heal once: the analyst must produce at least one condition. Required
-        // fields are already enforced by the contract schema, so an empty result is
-        // the only incompleteness signal worth routing back for.
-        if (conditions.length === 0 && !state.humanReviewFeedback) {
-          log.warn('AUTO gate: no conditions generated ── routing back to analyst once');
+      if (checkpointNum === 1 || checkpointNum === 2) {
+        const isAnalysis = checkpointNum === 1;
+        const agent = isAnalysis ? 'analyst' : 'designer';
+        const count = isAnalysis ? state.testConditions?.length : state.draftTestCases?.length;
+        const artifact = isAnalysis ? 'test conditions' : 'draft test cases';
+        if (!count) {
+          if (state.emptyOutputRetried?.[agent]) {
+            throw new Error(`Auto checkpoint ${checkpointNum}: ${agent} generated no ${artifact} after retry`);
+          }
+          log.warn(`No ${artifact} generated. Retrying ${agent} once`);
           return new Command({
-            goto: RETURN_AGENT[checkpointNum],
+            goto: agent,
             update: {
-              humanReviewFeedback: 'Auto-gate: no test conditions were generated. You MUST derive at least one test condition.',
+              emptyOutputRetried: { ...state.emptyOutputRetried, [agent]: true },
+              humanReviewFeedback: `Auto-gate: generate at least one ${isAnalysis ? 'test condition' : 'draft test case'}.`,
             },
           });
         }
+      }
+      if (checkpointNum === 1) {
+        const conditions = state.testConditions ?? [];
         log.info(`AUTO mode ── auto-pass ✓ (${conditions.length} conditions)`);
         return new Command({
           goto: NEXT_AGENT[checkpointNum],
@@ -79,15 +85,13 @@ export function makeCheckpoint(checkpointNum: number) {
         });
       }
 
-      // checkpoint_3: proceed to complete; uncovered conditions are reported, not re-run.
-      const missingCount = (state.coverageMatrix as any)?.summary?.missingConditions ?? 0;
-      if (missingCount > 0) {
-        log.warn(`AUTO gate: ${missingCount} condition(s) uncovered ── proceeding to complete (visible in coverage report)`);
+      const { stats } = summarizeQualityOutputs([state]);
+      if (stats.batchesWithGaps > 0) {
+        log.warn(`Quality gaps: ${stats.totalCases} exportable, ${stats.rejectedCount} rejected, ${stats.missingCount} missing conditions`);
       }
-      log.info(`AUTO mode ── auto-pass ✓ (${state.finalTestCases?.length ?? 0} final cases)`);
       return new Command({
         goto: NEXT_AGENT[checkpointNum],
-        update: { phase: 'complete' as Phase },
+        update: { phase: 'complete' as Phase, qualityGaps: stats.batchesWithGaps > 0 },
       });
     }
 

@@ -8,7 +8,7 @@ import {
 } from '../graph/structured-output/helpers.ts';
 import { createAnalystOutputProfile } from '../graph/structured-output/analyst.ts';
 import { createDesignerOutputProfile, designerOutputProfile } from '../graph/structured-output/designer.ts';
-import { createQualityOutputProfile, qualityOutputProfile } from '../graph/structured-output/quality.ts';
+import { createQualityOutputProfile, qualityOutputProfile, reconcileCoverageMatrix } from '../graph/structured-output/quality.ts';
 import { buildExtractionPrompt } from '../graph/nodes/utils.ts';
 
 describe('extraction context fact block (F5)', () => {
@@ -134,6 +134,20 @@ function withoutField<T extends Record<string, unknown>>(value: T, field: keyof 
 }
 
 describe('qualityOutputProfile validation', () => {
+  it('reports a condition missing when its primary case is rejected despite secondary claims', () => {
+    const reviewed = qualityOutputProfile.parse(qualityOutputProfile.normalize({
+      finalTestCases: [
+        makeQualityCase({ coveredConditions: ['C-1', 'C-2'] }),
+        makeQualityCase({ id: 'TC-2', conditionId: 'C-2', coveredConditions: ['C-2'], status: 'rejected' }),
+      ],
+    }));
+    const matrix = reconcileCoverageMatrix(undefined, reviewed.finalTestCases, [
+      { id: 'C-1', requirementId: 'REQ-1', condition: 'First condition' },
+      { id: 'C-2', requirementId: 'REQ-1', condition: 'Second condition' },
+    ]);
+    expect(matrix.summary.missingConditions).toBe(1);
+    expect(matrix.rows[1]).toMatchObject({ conditionId: 'C-2', coverageStatus: 'missing', coveredByCaseIds: [] });
+  });
   it.each(['action', 'expected'] as const)('rejects a step missing %s', (field) => {
     const step = withoutField(
       { stepNumber: 1, action: 'click credentials', expected: 'Dashboard shown', intent: { actionType: 'click' } },
@@ -436,8 +450,8 @@ describe('qualityOutputProfile', () => {
     expect(exp?.kind).toBe(expected);
   });
 
-  it('drops an unrecognizable expectation kind instead of failing the whole batch', () => {
-    const parsed = qualityOutputProfile.parse(qualityOutputProfile.normalize({
+  it('rejects a Mode B verify step when its invalid expectation normalizes away', () => {
+    expect(() => qualityOutputProfile.parse(qualityOutputProfile.normalize({
       finalTestCases: [makeQualityCase({
         steps: [{
           stepNumber: 1,
@@ -446,11 +460,64 @@ describe('qualityOutputProfile', () => {
           intent: { targetHint: 'element', expectation: { kind: 'completelyMadeUp' } },
         }],
       })],
-    }));
-    const intent = (parsed.finalTestCases[0].steps[0].intent as any);
-    expect(intent?.targetHint).toBe('element');
-    expect(intent?.expectation).toBeUndefined();
+    }))).toThrow(/MUST carry expectation/);
   });
+
+  it.each([
+    ['Submit the form', /must start with a vocabulary verb/],
+    ['fill the input', /requires intent.data/],
+  ] as const)('rejects invalid Mode B action "%s"', (action, error) => {
+    const raw = { finalTestCases: [makeQualityCase({ steps: [{ stepNumber: 1, action, expected: 'Form updated' }] })] };
+    expect(() => qualityOutputProfile.parse(qualityOutputProfile.normalize(raw))).toThrow(error);
+  });
+
+  it('preserves inherited legacy and human-edited Mode B steps after renumbering', () => {
+    const legacyStep = { stepNumber: 1, action: 'fill the input', expected: 'Form updated' };
+    const humanEditedStep = { stepNumber: 2, action: 'Submit the form', expected: 'Form submitted' };
+    const draft = { id: 'TC-1', conditionId: 'C-1', requirementId: 'REQ-1', steps: [legacyStep, humanEditedStep] };
+    const profile = createQualityOutputProfile([draft]);
+    const steps = [
+      { stepNumber: 1, action: 'click the form menu', expected: 'The form opens' },
+      { ...legacyStep, stepNumber: 2 },
+      { ...humanEditedStep, stepNumber: 3 },
+    ];
+    const result = profile.parse(profile.normalize({ finalTestCases: [makeQualityCase({ steps })] }));
+    expect(result.finalTestCases[0].steps).toEqual(steps);
+  });
+
+  it('validates edited Mode B steps even when the draft has a legacy action', () => {
+    const step = { stepNumber: 1, action: 'fill the input', expected: 'Form updated' };
+    const draft = { id: 'TC-1', conditionId: 'C-1', requirementId: 'REQ-1', steps: [step] };
+    const profile = createQualityOutputProfile([draft]);
+    const edited = { ...step, expected: 'The updated form can be submitted' };
+    const raw = { finalTestCases: [makeQualityCase({ steps: [edited] })] };
+    expect(() => profile.parse(profile.normalize(raw))).toThrow(/requires intent.data/);
+  });
+
+  it.each(['no changes', 'steps changed', 'testData changed'] as const)(
+    'checks claimed redundancy fixes against the draft (%s)',
+    (scenario) => {
+      const componentStep = { stepNumber: 1, action: 'click the submit control', expected: 'Confirmation panel shows the order number' };
+      const draftStep = { ...componentStep, expected: 'Confirmation panel shows the order number; a receipt appears' };
+      const component = makeQualityCase({ id: 'TC-C', coveredConditions: ['C-1'], steps: [componentStep] });
+      const integration = makeQualityCase({
+        id: 'TC-I', conditionId: 'C-2', coveredConditions: ['C-2'],
+        referencedComponentConditions: ['C-1'], testLevel: 'integration', status: 'approved_with_changes',
+        steps: [{ ...draftStep, action: scenario === 'steps changed' ? 'click the order button' : draftStep.action }],
+        testData: scenario === 'testData changed' ? ['order = alternate'] : [],
+        changeLog: [{ field: 'steps', reason: 'overlap checked' }],
+      });
+      const profile = createQualityOutputProfile([{
+        id: 'TC-C', conditionId: 'C-1', requirementId: 'REQ-1', testLevel: 'component', coveredConditions: ['C-1'],
+      }, {
+        id: 'TC-I', conditionId: 'C-2', requirementId: 'REQ-1', testLevel: 'integration',
+        coveredConditions: ['C-2'], referencedComponentConditions: ['C-1'], steps: [draftStep], testData: [],
+      }]);
+      const result = profile.parse(profile.normalize({ finalTestCases: [component, integration] }));
+      const reasons = result.finalTestCases[1].changeLog.map((entry) => entry.reason);
+      expect(reasons.some((reason) => reason.includes('auto-detected overlap'))).toBe(scenario === 'no changes');
+    },
+  );
 
   it('drops a transient expectation (docs/08: not assertable, rewrite as observable end state)', () => {
     const parsed = qualityOutputProfile.parse(qualityOutputProfile.normalize({
@@ -794,6 +861,29 @@ describe('qualityOutputProfile', () => {
 });
 
 describe('designerOutputProfile', () => {
+  it('accepts only the injected referenceId for an external component in a flow batch', () => {
+    const referenceId = 'component:REQ-COMPONENT:C-002';
+    const profile = createDesignerOutputProfile([
+      { id: 'C-1', requirementId: 'REQ-1', conditionType: 'flow', expectedTestLevel: 'integration' },
+    ], [referenceId]);
+    const parse = (ref: string) => profile.parse(profile.normalize({ draftTestCases: [
+      makeDesignerCase({ testLevel: 'integration', referencedComponentConditions: [ref] }),
+    ] }));
+    expect(parse(referenceId).draftTestCases[0].referencedComponentConditions).toEqual([referenceId]);
+    expect(() => parse('C-002')).toThrow(/availableComponentConditions.*referenceId/);
+  });
+
+  it('requires a primary case for every condition even if another case lists it in coveredConditions', () => {
+    const profile = createDesignerOutputProfile([
+      { id: 'C-1', requirementId: 'REQ-1' },
+      { id: 'C-2', requirementId: 'REQ-1' },
+    ]);
+    const first = makeDesignerCase({ coveredConditions: ['C-1', 'C-2'] });
+    expect(() => profile.parse(profile.normalize({ draftTestCases: [first] }))).toThrow(/Missing draft test cases for conditionIds: C-2/);
+    const second = makeDesignerCase({ id: 'TC-2', conditionId: 'C-2' });
+    expect(profile.parse(profile.normalize({ draftTestCases: [first, second] })).draftTestCases).toHaveLength(2);
+  });
+
   it('rejects a step whose action does not start with intent.actionType verb', () => {
     const bad = makeDesignerCase({
       steps: [{
@@ -1526,6 +1616,37 @@ expect(parsed.draftTestCases[0].selfReview[field]).toEqual([]);
 });
 
 describe('analystOutputProfile', () => {
+  it('rejects an empty batch of test conditions', () => {
+    const profile = createAnalystOutputProfile();
+    expect(() => profile.parse(profile.normalize({
+      requirementAnalysis: { overallApproach: 'Assess flow coverage', riskAssessmentSummary: 'Normal risk' },
+      testConditions: [],
+    }))).toThrow(/testConditions/);
+  });
+
+  it('remaps known requirement aliases and adds one stub for an uncovered flow step', () => {
+    const flow = {
+      id: 'FLOW-AC',
+      steps: [{ sequence: 1, actionSummary: 'Submit request' }, { sequence: 2, actionSummary: 'Receive confirmation' }],
+    };
+    const profile = createAnalystOutputProfile(new Set(['FLOW-STORY']), [flow], new Map([[flow.id, 'FLOW-STORY']]));
+    const result = profile.parse(profile.normalize({
+      requirementAnalysis: { overallApproach: 'Follow the flow', riskAssessmentSummary: 'Confirmation risk' },
+      testConditions: [{
+        id: 'C-001', requirementId: flow.id, condition: 'Verify request handoff',
+        conditionType: 'flow', category: 'functional', priority: 'high', riskLevel: 'medium',
+        flowStepRefs: [{ flowId: flow.id, ...flow.steps[0] }],
+        primaryTechnique: 'Use Case Testing', secondaryTechniques: [],
+        techniqueRationale: 'Follow the approved scenario', coverageDimensions: ['handoff'], dependencies: [],
+      }],
+    }));
+    expect(result.testConditions).toHaveLength(2);
+    expect(result.testConditions[0].requirementId).toBe('FLOW-STORY');
+    expect(result.testConditions[1]).toMatchObject({
+      id: 'C-002', conditionType: 'flow', category: 'functional', priority: 'medium',
+      flowStepRefs: [{ flowId: flow.id, ...flow.steps[1] }],
+    });
+  });
   const profile = createAnalystOutputProfile();
 
   it('rejects an omitted testConditions collection', () => {

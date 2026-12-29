@@ -90,7 +90,7 @@ export function makeRequirementDetailQuery(
   return {
     name: 'requirement_detail_query',
     description:
-      'Query full details of one or more requirements including description, acceptance criteria (AC), child requirements, and relatedRequirementIds. Use when you need to inspect a requirement OUTSIDE the current batch, or verify details for accurate test data/preconditions. Pass a single requirementId or an array of requirementIds for batch query.',
+      'Query full details of one or more requirements including description, acceptance criteria (AC), child requirements, and relatedRequirementIds. Use when you need requirement evidence, whether the requirement is in the current batch or outside it. Pass a single requirementId or an array of requirementIds for batch query.',
     schema: z.object({
       requirementId: z.union([z.string(), z.array(z.string())]).describe('A single requirement ID or an array of IDs for batch query'),
     }),
@@ -551,7 +551,7 @@ export function makePreviousBatchConditionsQuery(
   return {
     name: 'previous_batch_conditions_query',
     description:
-      'Inspect conditions already generated for a specific requirement in previous batches. Returns a qualified referenceId, condition id, title (truncated), category, and primary technique. Use referenceId when linking a flow to an earlier component condition.',
+      'Inspect conditions already generated for a specific requirement in previous batches. Returns a qualified referenceId, condition id, title (truncated), category, and primary technique. Use the plain id for Analyst dependencies. Designer referencedComponentConditions use referenceId verbatim when supplied in availableComponentConditions.',
     schema: z.object({
       requirementId: z.string().describe('The requirement ID to check for existing conditions'),
     }),
@@ -664,7 +664,7 @@ export function makeDraftCaseDetailQuery(
   const byId = new Map(draftCases.map((d) => [d.id, d]));
   return {
     name: 'draft_case_detail_query',
-    description: 'Pull the FULL text of draft test cases (all steps, preconditions, testData, intent, tags) by case id. Pass an array containing ALL draft case ids to pull all draft cases in ONE batch call in Round 1.',
+    description: 'Pull the FULL text of draft test cases (all steps, preconditions, testData, intent, tags) by case id. In Mode A, batch only the case IDs you need to inspect. In Mode B, pass all draft case IDs in one array before writing the full final cases.',
     schema: z.object({
       caseId: z.union([z.string(), z.array(z.string())]).describe('A single draft case id (e.g. "TC-001") or an array of ids'),
     }),

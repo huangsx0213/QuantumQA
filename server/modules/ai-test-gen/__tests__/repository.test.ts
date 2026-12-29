@@ -148,4 +148,55 @@ describe('TestGenRepository agent log retry attempts', () => {
       tool_history: durableTools,
     });
   });
+
+  it('stores checkpoint edits on the latest result for the specified batch', () => {
+    for (const [logId, batch] of [['old-batch-1', 1], ['new-batch-1', 1], ['batch-2', 2]] as const) {
+      repository.saveAgentLog({
+        logId, batch, agentName: 'quality_manager', status: 'COMPLETED',
+        outputData: { finalTestCases: [{ id: logId }] },
+      }, 'run-1');
+    }
+
+    repository.updateAgentLogOutput('run-1', 'quality_manager', { finalTestCases: [{ id: 'reviewer-edit' }] }, 1);
+
+    expect(repository.getAgentLogs('run-1', 'quality_manager').map((log) => log.output_data.finalTestCases[0].id))
+      .toEqual(['old-batch-1', 'reviewer-edit', 'batch-2']);
+    expect(repository.getLatestQualityOutputs('run-1')).toEqual([
+      { finalTestCases: [{ id: 'reviewer-edit' }] },
+      { finalTestCases: [{ id: 'batch-2' }] },
+    ]);
+  });
+
+  it('uses the latest successful quality output with final cases in each batch', () => {
+    const agentName = 'quality_manager';
+    const outputData = { finalTestCases: [{ id: 'case-1' }] };
+    repository.saveAgentLog({ logId: 'completed', batch: 1, agentName, status: 'COMPLETED', outputData }, 'run-1');
+    repository.saveAgentLog({ logId: 'no-cases-retry', batch: 1, agentName, status: 'COMPLETED', outputData: {} }, 'run-1');
+    repository.saveAgentLog({
+      logId: 'failed-retry', batch: 1, agentName, status: 'FAILED', outputData: { finalTestCases: [] },
+    }, 'run-1');
+    repository.saveAgentLog({ logId: 'failed-other-batch', batch: 2, agentName, status: 'FAILED' }, 'run-1');
+
+    expect(repository.getLatestQualityOutputs('run-1')).toEqual([outputData]);
+  });
+
+  it('persists completion with gaps and exposes counts through run info', () => {
+    database.exec(`
+      CREATE TABLE test_gen_runs (
+        id TEXT PRIMARY KEY, status TEXT, phase TEXT, total_batches INTEGER,
+        token_usage TEXT, updated_at TEXT, config TEXT
+      );
+      INSERT INTO test_gen_runs (id, status, total_batches) VALUES ('run-1', 'RUNNING', 1);
+    `);
+    repository.saveAgentLog({
+      logId: 'review', batch: 1, agentName: 'quality_manager', status: 'COMPLETED',
+      outputData: { finalTestCases: [{ status: 'rejected' }], coverageMatrix: { summary: { missingConditions: 2 } } },
+    }, 'run-1');
+    repository.markRunCompleted('run-1', 'complete', { total_tokens: 80 }, true);
+
+    expect(repository.getRunInfo('run-1')).toMatchObject({
+      status: 'COMPLETED_WITH_GAPS',
+      quality_summary: { totalCases: 0, rejectedCount: 1, missingCount: 2, batchesWithGaps: 1 },
+    });
+  });
 });

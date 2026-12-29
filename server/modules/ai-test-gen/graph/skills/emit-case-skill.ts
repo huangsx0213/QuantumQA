@@ -132,7 +132,7 @@ function buildEmitAck(caseId: string, stepCount: number) {
 
 export const emitCaseSkill: SkillDefinition = {
   name: 'emit_case',
-  description: 'Emit ONE complete draft test case: its metadata (id, title, conditionId, requirementId, ...) AND its entire steps array (in order: verb + targetHint + data/expectation) in ONE call. Call this ONCE per test case. testLevel must be "component" or "integration" (lowercase). verb MUST be a vocabulary verb (closed enum: navigate/fill/clear/select/press/click/doubleClick/rightClick/hover/drag/toggle/check/uncheck/upload/scroll/switchTo/dialog/waitFor/verify/extract) — any other value is rejected by the API. data is required for fill/select/navigate/upload/press; expectation is required for verify/waitFor. The action sentence is reconstructed as "verb targetHint" (with data appended if present).',
+  description: 'Emit ONE complete draft test case: its metadata (id, title, conditionId, requirementId, ...) AND its entire steps array (in order: verb + targetHint + data/expectation) in ONE call. Call this ONCE per test case. testLevel must be "component" or "integration" (lowercase). verb MUST be a vocabulary verb (closed enum: navigate/fill/clear/select/press/click/doubleClick/rightClick/hover/drag/toggle/check/uncheck/upload/scroll/switchTo/dialog/waitFor/verify/extract) — any other value is rejected by the API. data is required for fill/select/navigate/upload/press; expectation is required for verify/waitFor. For referencedComponentConditions, use the plain id of a current-batch component or copy availableComponentConditions[].referenceId verbatim. The action sentence is reconstructed as "verb targetHint" (with data appended if present).',
   schema: emitCaseArgsSchema,
   func: async (args) => buildEmitAck(String(args.id), Array.isArray(args.steps) ? args.steps.length : 0),
   summarizeForState: (input) => ({
@@ -208,7 +208,7 @@ export function createEmitCaseSkill(
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['referencedComponentConditions', i],
-          message: `"${refId}" is not a known condition id or external component reference. Remove it or use a valid id.`,
+          message: `"${refId}" is not available. Use a plain id for a current-batch component or copy availableComponentConditions[].referenceId verbatim for an earlier component.`,
         });
       } else if (ref.conditionType !== 'component') {
         ctx.addIssue({

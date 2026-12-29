@@ -33,7 +33,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
   };
 });
 
-import { useProviderConfigs, usePrdDocuments } from '@/shared/hooks/useQueryHooks';
+import { useProviderConfigs, usePrdDocuments, useTestGenRuns } from '@/shared/hooks/useQueryHooks';
 
 vi.mock('@/shared/hooks/useQueryHooks', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/hooks/useQueryHooks')>();
@@ -48,6 +48,7 @@ vi.mock('@/shared/hooks/useQueryHooks', async (importOriginal) => {
     usePrdDocuments: vi.fn().mockReturnValue({
       data: [],
     }),
+    useTestGenRuns: vi.fn().mockReturnValue({ data: [] }),
   };
 });
 
@@ -126,7 +127,10 @@ function buildTreeSample(): Requirement[] {
 }
 
 describe('TestGenConfigPanel', () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.mocked(useTestGenRuns).mockReset().mockReturnValue({ data: [] } as ReturnType<typeof useTestGenRuns>);
+  });
 
   const defaultProps = {
     projectId: 'proj-1',
@@ -136,6 +140,26 @@ describe('TestGenConfigPanel', () => {
     htmlKnowledgeUpload: makeUploadController(),
     disabled: false,
   };
+
+  it('submits reference runs completed with gaps and excludes failed runs', () => {
+    vi.mocked(useTestGenRuns).mockReturnValue({
+      data: [
+        { id: 'run-with-gaps', status: 'COMPLETED_WITH_GAPS' },
+        { id: 'completed-run', status: 'COMPLETED' },
+        { id: 'failed-run', status: 'FAILED' },
+      ].map((run) => ({ ...run, created_at: '2026-12-29T00:00:00Z' })),
+    } as ReturnType<typeof useTestGenRuns>);
+    const onStart = vi.fn();
+    renderWithQuery(<TestGenConfigPanel {...defaultProps} requirements={buildTreeSample()} onStart={onStart} />);
+
+    expect(screen.getByRole('checkbox', { name: /completed-run/ })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /failed-run/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: /run-with-gaps/ }));
+    fireEvent.click(screen.getAllByLabelText('Select all')[0]);
+    fireEvent.click(screen.getByRole('button', { name: /Start|Generate/i }));
+
+    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ referenceRunIds: ['run-with-gaps'] }));
+  });
 
   it('TC-1.1: renders requirement tree with expand/collapse', () => {
     const reqs = buildTreeSample();

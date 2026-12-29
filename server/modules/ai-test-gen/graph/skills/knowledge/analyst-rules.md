@@ -46,13 +46,15 @@ Assign `conditionType` per CONDITION (not per requirement), by what it VERIFIES 
 
 **`flowId` source rule (CRITICAL):** the `flowId` MUST be the exact `id` from input `flowBlueprints` (typically an AC-level requirement id like `req-aut-auth-session-happy`). NEVER invent flow IDs — a hallucinated id makes the real flow step look uncovered and auto-generates a DUPLICATE flow condition. Copy the id verbatim from `flowBlueprints`.
 
-**`dependencies` real-ID rule (CRITICAL):** every `dependencies` entry MUST be a real condition ID — same-batch output (`"C-001"`, mixed mode) or a previous-batch query result (flow mode). NEVER fabricate compound IDs like `"component:req-aut-auth-session-happy:F-001"`. The schema REJECTS unknown values; fake IDs break the Designer's `referencedComponentConditions` downstream.
+**`dependencies` real-ID rule (CRITICAL):** every `dependencies` entry MUST be a real condition ID — same-batch output (`"C-001"`, mixed mode) or a previous-batch query result (flow mode). NEVER fabricate compound IDs like `"component:req-aut-auth-session-happy:F-001"`. The validator rejects unknown dependencies when it has a set of referencable IDs. Leave dependencies empty when no valid reference is available.
 
 **Non-overlap rule (ANTI-REDUNDANCY):** for the SAME requirement, a `component` and a `flow` condition MUST NOT verify the same behavior. The component condition verifies the atomic behavior; the flow condition verifies ONLY the cross-component interaction surface (handoff, propagation, downstream effect, sequence) and ASSUMES the atomic behavior works — its `condition` text must NOT re-state it.
 
-**Per-requirement guidance:** every requirement needs ≥1 `component` condition. A `flow` condition exists ONLY IF the requirement has a genuine cross-component surface (in a flow, has dependencies, touches an external system) — then it must be non-overlapping with the component condition.
+**Per-requirement guidance:** In component mode, derive at least one component condition per non-flow requirement. In flow mode, derive flow conditions for each flow story and use component coverage from prior batches. In mixed mode, apply both rules to their respective stories.
 
-**F8 — flow-step coverage (MANDATORY):** EVERY step in flow stories (including exception/error steps like "invalid credentials show error and allow retry") MUST be referenced by ≥1 `conditionType:"flow"` condition's `flowStepRefs`. A step with zero references is a hard validation failure — no exceptions. Even if a flow step seems to add no new surface beyond a component condition, still create a minimal flow condition whose text focuses on the interaction aspect (e.g. "auth service rejects invalid credentials and the login page shows the error inline allowing retry").
+**F8 — flow-step coverage (MANDATORY):** EVERY step in flow stories (including exception/error steps like "invalid credentials show error and allow retry") MUST be referenced by ≥1 `conditionType:"flow"` condition's `flowStepRefs`. The server adds a stub condition for any uncovered flow step. Derive meaningful coverage directly and copy the exact flow ID from input flowBlueprints. Even if a flow step seems to add no new surface beyond a component condition, still create a minimal flow condition whose text focuses on the interaction aspect (e.g. "auth service rejects invalid credentials and the login page shows the error inline allowing retry").
+
+Load detailed ISTQB guides by passing an explicit `techniques` array to `istqb_guide`, up to three names per call. Omitting it returns the overview.
 
 ## B. Technique Coverage (hard requirements)
 | Technique | Mandatory coverage |
@@ -66,9 +68,9 @@ Assign `conditionType` per CONDITION (not per requirement), by what it VERIFIES 
 ## C. Final Self-Check
 Per condition: `requirementId` exact; `category` present; `conditionType` is `"component"` or `"flow"`; if flow, `flowStepRefs` non-empty; every `dependencies` entry is a real condition ID.
 **HARD RULE:** `primaryTechnique: "Use Case Testing"` ⇒ `conditionType: "flow"` (no exceptions). A component condition must use EP/BVA/Decision Table/State Transition instead.
-Per requirement: ≥1 component condition; flow condition only if a cross-component surface exists and it doesn't re-state the component condition.
+Per requirement: follow the mode-specific guidance above and avoid overlapping component and flow coverage.
 Per flow step: ≥1 `conditionType:"flow"` condition references it via `flowStepRefs` (exception/error steps NOT optional).
 Per technique: section B coverage satisfied. `coverageDimensions` is free-form tags — do NOT use `testLevel:*` tags anymore (use `conditionType`).
 
 ## Cross-Requirement Consolidation (F30)
-After deriving all conditions, consolidate: if two conditions from DIFFERENT requirements verify the same atomic behavior (e.g. "email format validation" in registration AND login), MERGE into one condition using the first requirement's id. Do NOT merge across different techniques (EP vs BVA). Log merges in `requirementAnalysis.overallApproach`.
+After deriving all conditions, consolidate: if two conditions from DIFFERENT requirements verify the same atomic behavior (e.g. "email format validation" in registration AND login), MERGE into one condition using the first requirement's id. Do NOT merge across different techniques (EP vs BVA). If consolidation leaves a non-flow requirement without its own component condition, derive a minimal distinct condition for it. Log merges in `requirementAnalysis.overallApproach`.

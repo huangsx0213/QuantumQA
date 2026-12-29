@@ -181,7 +181,7 @@ describe('agent inter-hop contract — Quality output', () => {
       techniqueApplied: 'Equivalence Partitioning',
       preconditions: ['On login page'],
       testData: ['username = admin'],
-      steps: [{ stepNumber: 1, action: "fill the username field with 'admin'", expected: "Field shows 'admin'" }],
+      steps: [{ stepNumber: 1, action: "fill the username field with 'admin'", expected: "Field shows 'admin'", intent: { data: 'admin' } }],
       tags: [],
       status: 'approved',
       reviewSummary: 'ok',

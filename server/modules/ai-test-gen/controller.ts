@@ -24,6 +24,7 @@ import {
   buildQualitySystemPrompt,
 } from './graph/prompts.ts';
 import type { TestGenState } from './graph/state.ts';
+import { caseExportKey, summarizeQualityOutputs } from 'shared/recording/test-gen-results.ts';
 
 export class TestGenController {
   public readonly orchestrator: Orchestrator;
@@ -148,22 +149,25 @@ export class TestGenController {
     const run = pipelineRepo.getRun(runId);
     if (!run) throw new NotFoundError('Run not found');
 
-    const logs = pipelineRepo.getAgentLogs(runId);
-    const allCases = logs
-      .filter(l => l.agent_name === 'quality_manager' && l.output_data?.finalTestCases)
-      .flatMap(l => l.output_data.finalTestCases);
-    const validCases = allCases.filter(c => c.status !== 'rejected');
-    if (validCases.length === 0) throw new ConflictError('No test cases found to export');
-
-    const existing = nlCaseRepo.listByProject(run.project_id);
-    const existingKeys = new Set(existing.map(c => `${c.title}:::${c.conditionId ?? ''}`));
+    const outputs = pipelineRepo.getLatestQualityOutputs(runId);
+    const { cases, stats } = summarizeQualityOutputs(outputs, run.total_batches);
+    if (cases.length === 0) {
+      throw new ConflictError(`No test cases found to export (${stats.rejectedCount} rejected, ${stats.missingCount} missing conditions)`);
+    }
 
     const saveTransaction = db.transaction(() => {
       let saved = 0;
-      for (const tc of validCases) {
-        const key = `${tc.title}:::${tc.conditionId ?? ''}`;
+      const existingKeys = new Set(nlCaseRepo.listByProject(run.project_id).map(caseExportKey));
+      for (const tc of cases) {
+        const key = caseExportKey(tc);
         if (existingKeys.has(key)) continue;
-        nlCaseRepo.save({ ...tc, id: undefined, projectId: run.project_id, status: 'APPROVED' });
+        // The case repository already normalizes the generated string entries in testData.
+        nlCaseRepo.save({
+          ...tc,
+          id: undefined,
+          projectId: run.project_id,
+          status: 'APPROVED',
+        } as unknown as Parameters<typeof nlCaseRepo.save>[0]);
         existingKeys.add(key);
         saved++;
       }
@@ -171,7 +175,7 @@ export class TestGenController {
     });
 
     const saved = saveTransaction();
-    return { saved };
+    return { saved, ...stats };
   }
 
   /** 获取思考数据（持久化的） */
@@ -187,7 +191,7 @@ export class TestGenController {
   // 获取最近一次成功的运行日志
   getLatestRunLogs(projectId: string) {
     const runs = pipelineRepo.listRunsByProject(projectId);
-    const completedRun = runs.find((r: any) => r.status === 'COMPLETED');
+    const completedRun = runs.find((r: any) => r.status === 'COMPLETED' || r.status === 'COMPLETED_WITH_GAPS');
     if (!completedRun) return null;
     return pipelineRepo.getAgentLogs(completedRun.id);
   }
@@ -229,6 +233,8 @@ export class TestGenController {
       projectId: '',
       runId: '',
       mode: 'auto',
+      emptyOutputRetried: undefined,
+      qualityGaps: undefined,
       requirementIds: [],
       epic: undefined,
       currentBatch: [],

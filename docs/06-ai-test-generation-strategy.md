@@ -102,6 +102,8 @@ The Orchestrator executes a unified, decoupled pipeline consisting of a global d
 
 ## 5. Implementation Roadmap
 
+Run `npx vite build` from the repository root when changing client imports of shared test-generation code. The production build checks the browser module graph using `vite.config.ts`. Vitest uses its own module aliases and can pass when the browser build cannot resolve an import.
+
 ### 5.1 Orchestrator Refactoring for Incremental & Global Routing
 Rewrite the core pipeline to support global blueprinting and incremental, state-aware batching:
 

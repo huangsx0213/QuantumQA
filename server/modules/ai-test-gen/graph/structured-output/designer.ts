@@ -120,7 +120,6 @@ function validateConditionCoverage(
     for (let ci = 0; ci < testCase.coveredConditions.length; ci++) {
       const conditionId = testCase.coveredConditions[ci];
       if (expectedByCondition.has(conditionId)) {
-        coveredConditionIds.add(conditionId);
         continue;
       }
       // Auto-fix: LLM 常把 requirementId（如 req-aut-auth-session-invalid）
@@ -129,7 +128,6 @@ function validateConditionCoverage(
       const matches = expectedConditions.filter((c) => c.requirementId === conditionId);
       if (matches.length === 1) {
         testCase.coveredConditions[ci] = matches[0].id;
-        coveredConditionIds.add(matches[0].id);
         continue;
       }
       gaps.push({ type: 'bad-reference', entityId: testCase.id, field: 'coveredConditions', badValue: conditionId, fix: `coveredConditions must contain condition IDs (e.g. "C-008"), not requirement IDs (e.g. "req-..."). Remove "${conditionId}" or replace with the matching condition id` });
@@ -151,7 +149,7 @@ function validateConditionCoverage(
     .map((c) => c.id);
 
   if (missingConditionIds.length > 0) {
-    gaps.push({ type: 'missing-entity', entityId: missingConditionIds.join(','), field: 'draftTestCases', fix: `emit a test case covering each missing condition: ${missingConditionIds.join(', ')}` });
+    gaps.push({ type: 'missing-entity', entityId: missingConditionIds.join(','), field: 'draftTestCases', fix: `emit a test case with each missing condition as its primary conditionId: ${missingConditionIds.join(', ')}` });
     issues.push({ code: 'custom', path: ['draftTestCases'], message: `Missing draft test cases for conditionIds: ${missingConditionIds.join(', ')}`, input: parsed });
   }
 
@@ -460,8 +458,8 @@ function validateFlowCaseReferences(
     if (testCase.testLevel === 'integration'
       && testCase.referencedComponentConditions.length === 0
       && hasReferencableComponentConditions) {
-      gaps.push({ type: 'missing-entity', entityId: testCase.id, field: 'referencedComponentConditions', fix: 'list the component-typed condition ids this integration case assumes as preconditions' });
-      issues.push({ code: 'custom', path: ['draftTestCases'], message: `Draft test case ${testCase.id} has testLevel="integration" but referencedComponentConditions is empty. Integration cases must explicitly list the component conditions they assume as preconditions (use coveredConditions to record which flow condition this case covers, referencedComponentConditions to record the component behaviors it depends on).`, input: testCase });
+      gaps.push({ type: 'missing-entity', entityId: testCase.id, field: 'referencedComponentConditions', fix: 'list the assumed component conditions using current-batch plain ids or verbatim availableComponentConditions[].referenceId values' });
+      issues.push({ code: 'custom', path: ['draftTestCases', 'referencedComponentConditions'], message: `Draft test case ${testCase.id} has testLevel="integration" but referencedComponentConditions is empty. List the available component conditions that the case assumes as preconditions.`, input: testCase });
     }
 
     // F12: every reference on every case must be an approved component condition.
@@ -469,8 +467,8 @@ function validateFlowCaseReferences(
       if (externalComponentReferences.has(refId)) continue;
       const ref = byId.get(refId);
       if (!ref) {
-        gaps.push({ type: 'bad-reference', entityId: testCase.id, field: 'referencedComponentConditions', badValue: refId, fix: `remove the unknown condition "${refId}" from referencedComponentConditions` });
-        issues.push({ code: 'custom', path: ['draftTestCases'], message: `Draft test case ${testCase.id} references unknown condition "${refId}" in referencedComponentConditions. Reference must be a current-batch component condition id or an injected qualified component reference.`, input: testCase });
+        gaps.push({ type: 'bad-reference', entityId: testCase.id, field: 'referencedComponentConditions', badValue: refId, fix: `use an available same-batch component id or copy availableComponentConditions[].referenceId verbatim` });
+        issues.push({ code: 'custom', path: ['draftTestCases', 'referencedComponentConditions'], message: `Draft test case ${testCase.id} references unknown condition "${refId}" in referencedComponentConditions. Use the plain id of a current-batch component or copy availableComponentConditions[].referenceId verbatim.`, input: testCase });
         continue;
       }
       if (ref.conditionType !== 'component') {
@@ -547,7 +545,7 @@ export function createDesignerOutputProfile(
         draftTestCases: 'Provide draftTestCases as a non-empty array of test cases and ensure every input conditionId is covered by at least one case.',
         'draftTestCases.testLevel': 'Each draft test case must declare testLevel as either "component" or "integration".',
         'draftTestCases.coveredConditions': 'Each draft test case must list the Analyst conditionIds it covers (use [conditionId] if unsure).',
-        'draftTestCases.referencedComponentConditions': 'Integration (testLevel="integration") cases MUST list at least one component condition they assume as a precondition. Use PLAIN condition IDs only (e.g. "C-007"), NOT compound formats like "component:flowId:C-007" or "req-flow:C-007".',
+        'draftTestCases.referencedComponentConditions': 'If component conditions are available, integration cases must list the ones they assume. Use plain ids for this batch’s component conditions and copy availableComponentConditions[].referenceId verbatim for prior batches.',
         'draftTestCases.steps': 'Each draft test case needs a non-empty steps array.',
         'draftTestCases.steps.action': 'action must be a SINGLE operation (<= 200 chars) whose FIRST word is a vocabulary verb (navigate/fill/clear/select/press/click/doubleClick/rightClick/hover/drag/toggle/check/uncheck/upload/scroll/switchTo/dialog/waitFor/verify/extract). Compound signals ("while <gerund>", ", then", "but leave/without", "both", semicolons in expected) are FLAGGED for review — they do NOT reject the batch, but the Quality layer will surface them. Use "verify" (NOT "ensure"/"check that"/"observe") for assertion-only steps.',
         'draftTestCases.preconditions': 'preconditions must be concrete, settable system states (data exists, page is loaded) — NOT behavior assertions ("validation works", "UI is functional"). Use referencedComponentConditions for behavior dependencies.',
@@ -559,7 +557,8 @@ export function createDesignerOutputProfile(
       'Step atomicity (quality preference — violations are FLAGGED for review, NOT schema-rejected):',
       '- Each step should have exactly ONE action and ONE observable expected result.',
       '- `action` should be a SINGLE operation (<= 200 chars). These compound signals will be flagged:',
-      '  "while" + gerund — WRONG: "fill the password field while leaving the username empty" → split: step 1 "verify the username field is empty", step 2 "fill \'test123\' into the password field". (Note: "while" with a state qualifier like "while authenticated session is active" is OK — only "while" + action gerund is compound.)',
+      'Examples illustrate format only. Use concrete values only when supported by input evidence.',
+      '  "while" + gerund — WRONG: "fill the password field while leaving the username empty" → split: step 1 "verify the username field is empty", step 2 "fill \'{{password}}\' into the password field". (Note: "while" with a state qualifier like "while authenticated session is active" is OK — only "while" + action gerund is compound.)',
       '  ", then" — WRONG: "fill the username field, then click submit" → split: step 1 "fill the username field", step 2 "click submit".',
       '  "but leave/without" — WRONG: "fill the username field but leave the password empty" → split: step 1 "fill the username field", step 2 "verify the password field is empty".',
       '  "both" — WRONG: "verify both username and password fields are empty" → split: step 1 "verify the username field is empty", step 2 "verify the password field is empty".',
@@ -569,22 +568,22 @@ export function createDesignerOutputProfile(
       'Precondition quality (F12-precondition):',
       '- `preconditions` must be CONCRETE, settable system states — NOT behavior assertions.',
       '  WRONG: "Client-side validation passes (per C-005)" — this is a behavior, not a settable state.',
-      '  RIGHT: "User account admin/admin123 exists in the user store" — this is a concrete data state.',
+      '  RIGHT: "User account {{username}}/{{password}} exists in the user store" — this is a concrete data state.',
       '  WRONG: "Login page UI is functional (per C-001)" — vague behavior.',
-      '  RIGHT: "Login page is loaded at /login with all form fields rendered" — concrete state.',
+      '  RIGHT: "Login page is loaded at {{login_page_path}} with all form fields rendered" — concrete state.',
       '- Component behaviors the integration case assumes are declared via `referencedComponentConditions` ONLY — do NOT restate them in `preconditions`.',
-      'Step intent (structured) — carry on every step (data & expectation only; the action verb lives in the action text itself):',
+      'Step intent (structured) — include when required by the verb or when supplying machine-readable data or an expectation:',
       '- `intent` fields: `targetHint`, `data`, `expectation { kind, value, expression, method, urlPattern }`.',
       '  The action verb (navigate/fill/select/click/check/verify/waitFor/…) MUST be the FIRST word of `action` — picked from: navigate, fill, clear, select, press, click, doubleClick, rightClick, hover, drag, toggle, check, uncheck, upload, scroll, switchTo, dialog, waitFor, verify, extract.',
       '  RESERVED (rejected): api, runModule.',
       'Action verb role (NEVER mix): web operations = navigate, fill, clear, select, press, click, doubleClick, rightClick, hover, drag, toggle, check, uncheck, upload, scroll, switchTo, dialog (real DOM interaction). Verification = verify only (pure check, NO DOM operation). Wait = waitFor.',
-      '  If a state needs a user action (e.g. visiting a page by clicking a menu), write that action with the WEB verb; do NOT use verify to "perform" navigation. WRONG: "verify the page navigates to Reports". RIGHT: "click the Reports menu item" step, then "verify the URL contains /reports" step.',
+      '  If a state needs a user action (e.g. visiting a page by clicking a menu), write that action with the WEB verb; do NOT use verify to "perform" navigation. WRONG: "verify the page navigates to Reports". RIGHT: "click the Reports menu item" step, then "verify the URL contains {{destination_path}}" step.',
       '- `intent.expectation.kind` from: url, title, text-visible, element-visible, element-hidden, value, element-state, attribute, network, api-body.',
       '  FORBIDDEN (rejected): transient (loading states / animations / focus — rewrite as an observable end state).',
       '- `verify`/`waitFor` steps MUST carry `expectation`; `fill`/`select`/`navigate`/`upload`/`press` MUST set `intent.data`.',
-      '- `element-state` expectation.value ∈ enabled | disabled | checked | unchecked (REQUIRED — empty is rejected); `dialog` data ∈ accept | dismiss; `navigate` data = URL or app-relative path (e.g. "/login").',
+      '- `element-state` expectation.value ∈ enabled | disabled | checked | unchecked (REQUIRED — empty is rejected); `dialog` data ∈ accept | dismiss; `navigate` data = URL or app-relative path (e.g. "{{login_page_path}}").',
       '  WRONG: { "action": "click the button", "intent": { "expectation": { "kind": "transient", "value": "loading" } } }',
-      '  RIGHT: { "action": "click the Sign in button", "intent": { "expectation": { "kind": "network", "method": "POST", "urlPattern": "/aut-api/auth/login", "value": "200" } } }',
+      '  RIGHT: { "action": "click the {{submit_control}}", "intent": { "expectation": { "kind": "network", "method": "POST", "urlPattern": "{{login_api_path}}", "value": "{{success_status}}" } } }',
     ].join('\n'),
   };
 }

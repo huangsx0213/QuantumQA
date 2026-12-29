@@ -25,6 +25,7 @@ interface TestGenRunHistoryProps {
 
 const statusBadge: Record<string, string> = {
   COMPLETED: 'bg-green-100 text-green-700',
+  COMPLETED_WITH_GAPS: 'bg-amber-100 text-amber-800',
   RUNNING: 'bg-blue-100 text-blue-700',
   WAITING_REVIEW: 'bg-orange-100 text-orange-700',
   FAILED: 'bg-red-100 text-red-700',
@@ -119,6 +120,7 @@ export function TestGenRunHistory({ runs, onSelect, onBack, onDeleteRun, onRetry
         >
           <option value="All">All Status</option>
           <option value="COMPLETED">Completed</option>
+          <option value="COMPLETED_WITH_GAPS">Completed with gaps</option>
           <option value="RUNNING">Running</option>
           <option value="WAITING_REVIEW">Waiting</option>
           <option value="FAILED">Failed</option>

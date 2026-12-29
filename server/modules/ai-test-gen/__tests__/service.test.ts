@@ -21,6 +21,10 @@ import { deleteProjectTestGenData, testGenController } from '../runtime.ts';
 import { SSEGateway } from '../sse-gateway.ts';
 import { Orchestrator } from '../orchestrator.ts';
 import { RunScope } from '../scope.ts';
+import { makeCheckpoint } from '../graph/nodes/checkpoints.ts';
+import type { TestGenState } from '../graph/state.ts';
+import { nlCaseRepo } from '../../nl-cases/repository.ts';
+import { latestQualityOutputs } from 'shared/recording/test-gen-results.ts';
 
 const mockRepo = vi.hoisted(() => ({
   getCacheStore: vi.fn(() => ({
@@ -40,6 +44,7 @@ const mockRepo = vi.hoisted(() => ({
   getMonthlyTokenUsage: vi.fn(() => 0),
   listRunsByProject: vi.fn(() => []), getActiveRun: vi.fn(() => null),
   getRunInfo: vi.fn(() => null), getAgentLogs: vi.fn(() => []), getAuditLogs: vi.fn(() => []),
+  getLatestQualityOutputs: vi.fn(() => latestQualityOutputs(mockRepo.getAgentLogs())),
   createRun: vi.fn(),
   updateAgentLogOutput: vi.fn(),
   updatePhase: vi.fn(),
@@ -374,6 +379,59 @@ describe('ContextBuilder cancellation lifecycle', () => {
 
     const next = await builder.build('next-run', 'project-1', 'auto');
     next.releaseSlot();
+  });
+});
+
+describe('Automatic generation checkpoints', () => {
+  it.each([
+    [1, 'analyst', 'testConditions', 'approvedConditions', 'designer'],
+    [2, 'designer', 'draftTestCases', 'approvedDraftCases', 'quality'],
+  ] as const)('retries empty checkpoint %i once and blocks repeated emptiness', (num, agent, source, target, next) => {
+    const checkpoint = makeCheckpoint(num);
+    const input = { mode: 'auto', humanReviewFeedback: 'Prior review already exists', [source]: [] } as unknown as TestGenState;
+    const retry = checkpoint(input);
+    expect(retry.goto).toEqual([agent]);
+    expect(retry.update).toMatchObject({ emptyOutputRetried: { [agent]: true } });
+    const retried = { ...input, ...retry.update as Partial<TestGenState> };
+    expect(() => checkpoint(retried)).toThrow(/generated no .* after retry/);
+    const generated = [{ id: 'fresh' }];
+    const accepted = checkpoint({ ...retried, [source]: generated });
+    expect(accepted.goto).toEqual([next]);
+    expect(accepted.update).toMatchObject({ [target]: generated });
+  });
+
+  it.each([
+    ['all rejected', ['rejected'], 0, true],
+    ['empty final cases', [], 0, true],
+    ['missing coverage', ['approved'], 2, true],
+    ['full coverage', ['approved'], 0, false],
+  ] as const)('distinguishes %s at checkpoint 3 and completion', (_scenario, statuses, missingCount, withGaps) => {
+    const state = {
+      mode: 'auto',
+      finalTestCases: statuses.map((status) => ({ title: 'Reviewed case', conditionId: 'C-1', status })),
+      coverageMatrix: { summary: { missingConditions: missingCount } },
+    } as unknown as TestGenState;
+    const checkpoint = makeCheckpoint(3)(state);
+    expect(checkpoint.goto).toEqual(['complete']);
+    expect(checkpoint.update).toMatchObject({ qualityGaps: withGaps });
+
+    const runId = 'quality-checkpoint';
+    const sendEvent = vi.fn();
+    const scope = new RunScope(runId, 'project-1', 'auto', sendEvent);
+    const orchestrator = new Orchestrator(new SSEGateway());
+    mockRepo.getAgentLogs.mockReturnValueOnce([{
+      batch: 1, status: 'COMPLETED', output_data: { ...state, ...checkpoint.update as Partial<TestGenState> },
+    }]);
+    try {
+      orchestrator['finishRun'](runId, { scope, sendEvent }, 1);
+      expect(mockRepo.markRunCompleted).toHaveBeenLastCalledWith(runId, 'complete', expect.any(Object), withGaps);
+      expect(sendEvent).toHaveBeenCalledWith('pipeline:complete', expect.objectContaining({
+        status: withGaps ? 'COMPLETED_WITH_GAPS' : 'COMPLETED',
+        stats: expect.objectContaining({ missingCount, batchesWithGaps: withGaps ? 1 : 0 }),
+      }));
+    } finally {
+      scope.dispose();
+    }
   });
 });
 
@@ -1277,8 +1335,52 @@ describe('TestGenController', () => {
     expect(emptyExport).toBeInstanceOf(ConflictError);
     expect(emptyExport).toMatchObject({
       statusCode: 409,
-      message: 'No test cases found to export',
+      message: 'No test cases found to export (0 rejected, 0 missing conditions)',
     });
+  });
+
+  it('exports approved and legacy cases from the latest successful output per batch and deduplicates them', () => {
+    const controller = new TestGenController();
+    const list = vi.spyOn(nlCaseRepo, 'listByProject').mockReturnValue([]);
+    const save = vi.spyOn(nlCaseRepo, 'save').mockImplementation((value) => value as ReturnType<typeof nlCaseRepo.save>);
+    const accepted = { title: 'Latest edited case', conditionId: 'C-1', status: 'approved' };
+    const changed = { title: 'Another batch', conditionId: 'C-2', status: 'approved_with_changes' };
+    const legacy = { title: 'Legacy case without verdict', conditionId: 'C-1' };
+    const retained = { ...changed, title: 'Last successful case before failed retry' };
+    const qualityLog = (batch: number, finalTestCases: unknown[], missingConditions = 0, status = 'COMPLETED') => ({
+      batch, status, output_data: { finalTestCases, coverageMatrix: { summary: { missingConditions } } },
+    });
+    mockRepo.getRun.mockReturnValueOnce({ project_id: 'project-1', total_batches: 3 });
+    mockRepo.getAgentLogs.mockReturnValueOnce([
+      qualityLog(1, [{ ...accepted, title: 'Stale case' }]),
+      qualityLog(1, [accepted, legacy, { ...accepted, title: 'Unknown status', status: 'draft' }], 1),
+      qualityLog(2, [accepted, changed, { ...changed, title: 'Rejected case', status: 'rejected' }]),
+      qualityLog(3, [retained]),
+      qualityLog(3, [], 0, 'FAILED'),
+    ]);
+    try {
+      expect(controller.saveCases('run-1')).toEqual({
+        saved: 4, totalCases: 4, rejectedCount: 1, missingCount: 1, duplicateCount: 1, batchesWithGaps: 1,
+      });
+      expect(save.mock.calls.map(([entry]) => [entry.title, entry.status])).toEqual([
+        [accepted.title, 'APPROVED'], [legacy.title, 'APPROVED'], [changed.title, 'APPROVED'], [retained.title, 'APPROVED'],
+      ]);
+    } finally {
+      save.mockRestore();
+      list.mockRestore();
+    }
+  });
+
+  it('reports both rejected cases and missing conditions when there are no exportable cases', () => {
+    const controller = new TestGenController();
+    mockRepo.getRun.mockReturnValueOnce({ project_id: 'project-1', total_batches: 1 });
+    mockRepo.getAgentLogs.mockReturnValueOnce([{
+      batch: 1, status: 'COMPLETED', output_data: {
+        finalTestCases: [{ status: 'rejected' }, { status: 'rejected' }],
+        coverageMatrix: { summary: { missingConditions: 3 } },
+      },
+    }]);
+    expect(() => controller.saveCases('run-1')).toThrow(/2 rejected, 3 missing conditions/);
   });
 
   it('maps Zod request failures to actionable 400 errors', async () => {

@@ -578,14 +578,14 @@ The system supports a hierarchical requirement tree (`Epic` → `Story` → `AC`
 - Supports distinguishing pure atomic behaviors (`component`) from cross-component interactions (`flow`).
 
 ### AI Test Generation Engine (TestGen)
-The AI test generation pipeline uses a `LangGraph` StateGraph to orchestrate a 3-stage agent hierarchy:
-1. **Analyst Agent**: Evaluates requirements and devises a testing approach.
-2. **Designer Agent**: Generates structured Test Conditions and NL Test Cases.
-3. **Quality Manager**: Validates completeness and consistency.
+The AI test generation pipeline uses a `LangGraph` StateGraph to orchestrate a 3-stage agent hierarchy (one mixed component + flow batch per Epic):
+1. **Analyst Agent**: Evaluates requirements and derives Test Conditions.
+2. **Designer Agent**: Converts approved conditions into draft NL Test Cases.
+3. **Quality Manager**: Reviews drafts, validates completeness and consistency, and reconciles the coverage matrix.
 
 **Key features:**
 - **Requirement Graph**: Automatically expands dependencies (parent/children/siblings/flows) for context-aware batch generation.
-- **Two-Stage JSON Extraction**: Uses ReAct free-form reasoning followed by strict schema-constrained extraction to maximize LLM reliability.
+- **Two-Mode Structured Output**: Tool-use emit calls (`emit_*`, Mode A) or a single JSON block (Mode B), with ReAct reasoning, strict schema-constrained extraction, and emit-repair fallbacks to maximize LLM reliability.
 - **Checkpoint System**: Serializes the `LangGraph` state to allow resuming interrupted or failed runs seamlessly.
 
 ### AI-Driven Recording Engine

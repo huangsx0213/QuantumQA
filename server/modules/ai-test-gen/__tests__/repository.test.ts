@@ -167,6 +167,24 @@ describe('TestGenRepository agent log retry attempts', () => {
     ]);
   });
 
+  it('writes to the latest log even when its status is not COMPLETED (does not silently skip)', () => {
+    repository.saveAgentLog({
+      logId: 'running-log', batch: 1, agentName: 'quality_manager', status: 'RUNNING',
+      outputData: { draftTestCases: [{ id: 'old' }] },
+    }, 'run-1');
+
+    const written = repository.updateAgentLogOutput('run-1', 'quality_manager', { finalTestCases: [{ id: 'new' }] }, 1);
+
+    expect(written).toBe(true);
+    expect(repository.getAgentLogs('run-1', 'quality_manager')[0].output_data)
+      .toMatchObject({ finalTestCases: [{ id: 'new' }] });
+  });
+
+  it('returns false when no agent log exists for the run/agent/batch', () => {
+    const written = repository.updateAgentLogOutput('run-1', 'quality_manager', { finalTestCases: [] }, 1);
+    expect(written).toBe(false);
+  });
+
   it('uses the latest successful quality output with final cases in each batch', () => {
     const agentName = 'quality_manager';
     const outputData = { finalTestCases: [{ id: 'case-1' }] };

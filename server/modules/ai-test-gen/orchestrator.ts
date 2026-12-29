@@ -1160,7 +1160,12 @@ export class Orchestrator {
             payload: updatedPayload,
           });
         }
-        if (agentName) pipelineRepo.updateAgentLogOutput(runId, agentName, stateKeys, currentRow.current_batch);
+        if (agentName) {
+          const written = pipelineRepo.updateAgentLogOutput(runId, agentName, stateKeys, currentRow.current_batch);
+          if (!written) {
+            Log.for('orchestrator').warn(`Checkpoint ${checkpointNumber} edit not persisted to agent log for ${runId} (no completed log for ${agentName} batch ${currentRow.current_batch})`);
+          }
+        }
       } catch (err) {
         Log.for('orchestrator').error(`Failed to refresh checkpoint state after edit for ${runId}: ${err}`);
       }

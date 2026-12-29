@@ -364,17 +364,17 @@ getAccumulatedTokenUsage(runId: string): { prompt_tokens: number; completion_tok
     };
   }
 
-  updateAgentLogOutput(runId: string, agentName: string, outputData: Record<string, unknown>, batch: number): void {
+  updateAgentLogOutput(runId: string, agentName: string, outputData: Record<string, unknown>, batch: number): boolean {
     const log = this.database.prepare(
       `SELECT id, output_data, status FROM test_gen_agent_logs
        WHERE run_id = ? AND agent_name = ? AND batch = ?
        ORDER BY created_at DESC, rowid DESC LIMIT 1`
     ).get(runId, agentName, batch) as { id: string; output_data: string | null; status: string } | undefined;
-    if (log?.status === 'COMPLETED') {
-      const existing = log.output_data ? JSON.parse(log.output_data) : {};
-      const merged = { ...existing, ...outputData };
-      this.database.prepare('UPDATE test_gen_agent_logs SET output_data = ? WHERE id = ?').run(JSON.stringify(merged), log.id);
-    }
+    if (!log) return false;
+    const existing = log.output_data ? JSON.parse(log.output_data) : {};
+    const merged = { ...existing, ...outputData };
+    this.database.prepare('UPDATE test_gen_agent_logs SET output_data = ? WHERE id = ?').run(JSON.stringify(merged), log.id);
+    return true;
   }
 
   getLatestQualityOutputs(runId: string): QualityOutput[] {

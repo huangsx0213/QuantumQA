@@ -25,10 +25,36 @@ const PROMPT_TABS = [
 
 type PromptTabKey = typeof PROMPT_TABS[number]['key'];
 
-const AGENT_TOOLS: Record<AgentName, string[]> = {
-  test_analyst: ['requirement_detail_query', 'requirement_graph_query', 'flow_detail_query', 'istqb_equivalence_partitioning', 'istqb_boundary_value_analysis', 'istqb_decision_table', 'istqb_state_transition', 'istqb_use_case_testing', 'knowledge_base', 'html_knowledge_query'],
-  test_designer: ['requirement_detail_query', 'requirement_graph_query', 'flow_detail_query', 'istqb_equivalence_partitioning', 'istqb_boundary_value_analysis', 'istqb_decision_table', 'istqb_state_transition', 'istqb_use_case_testing', 'knowledge_base', 'html_knowledge_query'],
-  quality_manager: ['requirement_detail_query', 'knowledge_base', 'html_knowledge_query'],
+export const AGENT_TOOLS: Record<AgentName, string[]> = {
+  test_analyst: [
+    'requirement_detail_query',
+    'requirement_graph_query',
+    'flow_detail_query',
+    'cross_epic_impact_query',
+    'previous_batch_conditions_query',
+    'emit_analysis',
+    'emit_condition',
+    'analyst_rules',
+    'html_knowledge_query',
+  ],
+  test_designer: [
+    'requirement_detail_query',
+    'requirement_graph_query',
+    'flow_detail_query',
+    'previous_batch_cases_query',
+    'emit_case',
+    'designer_rules',
+    'html_knowledge_query',
+  ],
+  quality_manager: [
+    'requirement_detail_query',
+    'flow_detail_query',
+    'previous_batch_cases_query',
+    'emit_review',
+    'emit_coverage_row',
+    'quality_rules',
+    'html_knowledge_query',
+  ],
 };
 
 interface ChatMessage {

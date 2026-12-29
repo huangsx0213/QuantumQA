@@ -4,6 +4,7 @@ import type { Requirement } from '../../../shared/contracts/index';
 import { useProviderConfigs, useTestGenRuns, usePrdDocuments } from '../../shared/hooks/useQueryHooks';
 import { parseStoryMarkdown } from '../../shared/requirements/format-parser';
 import { parseACMarkdown } from '../../shared/requirements/format-parser';
+import { isCompletedRun } from '../../shared/test-gen-run/types';
 import { FormatSegmentBlock } from '../requirements/FormatSegmentBlock';
 import { HtmlKnowledgeSection } from './HtmlKnowledgeSection';
 import type { HtmlKnowledgeUploadController } from './useHtmlKnowledgeUpload';
@@ -496,7 +497,7 @@ export function TestGenConfigPanel({
   }, [selectedDocIdFilter, searchTerm]);
 
   const completedRuns = useMemo(() => {
-    return pastRuns.filter((r: any) => r.status === 'COMPLETED');
+    return pastRuns.filter((run) => isCompletedRun(run.status));
   }, [pastRuns]);
 
   const handleReqToggle = (ids: string[]) => {

@@ -1339,29 +1339,31 @@ describe('TestGenController', () => {
     });
   });
 
-  it('exports only approved statuses from the latest attempt in each batch and deduplicates run cases', () => {
+  it('exports approved and legacy cases from the latest successful output per batch and deduplicates them', () => {
     const controller = new TestGenController();
     const list = vi.spyOn(nlCaseRepo, 'listByProject').mockReturnValue([]);
     const save = vi.spyOn(nlCaseRepo, 'save').mockImplementation((value) => value as ReturnType<typeof nlCaseRepo.save>);
     const accepted = { title: 'Latest edited case', conditionId: 'C-1', status: 'approved' };
     const changed = { title: 'Another batch', conditionId: 'C-2', status: 'approved_with_changes' };
+    const legacy = { title: 'Legacy case without verdict', conditionId: 'C-1' };
+    const retained = { ...changed, title: 'Last successful case before failed retry' };
     const qualityLog = (batch: number, finalTestCases: unknown[], missingConditions = 0, status = 'COMPLETED') => ({
       batch, status, output_data: { finalTestCases, coverageMatrix: { summary: { missingConditions } } },
     });
     mockRepo.getRun.mockReturnValueOnce({ project_id: 'project-1', total_batches: 3 });
     mockRepo.getAgentLogs.mockReturnValueOnce([
       qualityLog(1, [{ ...accepted, title: 'Stale case' }]),
-      qualityLog(1, [accepted, { ...accepted, title: 'No verdict', status: undefined }, { ...accepted, title: 'Unknown status', status: 'draft' }], 1),
+      qualityLog(1, [accepted, legacy, { ...accepted, title: 'Unknown status', status: 'draft' }], 1),
       qualityLog(2, [accepted, changed, { ...changed, title: 'Rejected case', status: 'rejected' }]),
-      qualityLog(3, [{ ...changed, title: 'Stale after failure' }]),
+      qualityLog(3, [retained]),
       qualityLog(3, [], 0, 'FAILED'),
     ]);
     try {
       expect(controller.saveCases('run-1')).toEqual({
-        saved: 2, totalCases: 2, rejectedCount: 1, missingCount: 1, duplicateCount: 1, batchesWithGaps: 2,
+        saved: 4, totalCases: 4, rejectedCount: 1, missingCount: 1, duplicateCount: 1, batchesWithGaps: 1,
       });
       expect(save.mock.calls.map(([entry]) => [entry.title, entry.status])).toEqual([
-        [accepted.title, 'APPROVED'], [changed.title, 'APPROVED'],
+        [accepted.title, 'APPROVED'], [legacy.title, 'APPROVED'], [changed.title, 'APPROVED'], [retained.title, 'APPROVED'],
       ]);
     } finally {
       save.mockRestore();

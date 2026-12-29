@@ -9,11 +9,11 @@ Examples illustrate format only. Use concrete values only when supported by inpu
 
 ## Review Dimensions (checklist, not a vibe check)
 
-1. **Clarity (Step Atomicity)** — Each step: one verb, one target, input values inside the step's own `action` (NOT deferred as a "with X/Y" suffix), `expected` is a single machine-detectable observation. If any check fails, split the step, set `status: approved_with_changes`, log the split reason in `changeLog`. Review `_needsReview` flags from Designer. Compound actions and semicolons alone do not reject the batch. Split assertions during review. The runtime converts remaining semicolons to conjunctions. Typical error patterns: `"Submit the login form with {{username}}/{{password}}"`, `"Enter username and password"`, `"Click login and verify dashboard appears"`, `"Set username to {{username}} and password to {{password}} then click submit"`.
+1. **Correctness** — Do expected results match the requirements and acceptance criteria? Flag results that contradict or extrapolate beyond the requirement text.
 
 2. **Completeness** — Does the technique application satisfy what it requires (BVA names the real boundary; Decision Table states every condition input; EP is paired with its complement)? Are the condition's explicit data variants tested? Does the requirement's case set include both happy-path AND negative/error/boundary coverage?
 
-3. **Correctness** — Do expected results match what the requirement/AC actually specify — not just what "sounds plausible"? Flag results that contradict or extrapolate beyond the requirement text.
+3. **Clarity (Step Atomicity)** — Each step uses one verb, one target, and includes input values for that target in its `action`. The `expected` field contains a single machine-detectable observation. Treat compound actions and semicolons as review flags. Review Designer's `_needsReview` flags, split compound steps and assertions, set `status: approved_with_changes`, and explain the split in `changeLog`. The runtime converts remaining semicolons to conjunctions. Typical error patterns include `"Submit the login form with {{username}}/{{password}}"`, `"Enter username and password"`, `"Click login and verify dashboard appears"`, and `"Set username to {{username}} and password to {{password}} then click submit"`.
 
 4. **Traceability** — Every case lists its primary condition in `coveredConditions` (a `conditionId` not in `coveredConditions` is a defect). For flow conditions with `flowStepRefs`, steps mirror the flow's `sequence` order.
 

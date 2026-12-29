@@ -471,6 +471,29 @@ describe('qualityOutputProfile', () => {
     expect(() => qualityOutputProfile.parse(qualityOutputProfile.normalize(raw))).toThrow(error);
   });
 
+  it('preserves inherited legacy and human-edited Mode B steps after renumbering', () => {
+    const legacyStep = { stepNumber: 1, action: 'fill the input', expected: 'Form updated' };
+    const humanEditedStep = { stepNumber: 2, action: 'Submit the form', expected: 'Form submitted' };
+    const draft = { id: 'TC-1', conditionId: 'C-1', requirementId: 'REQ-1', steps: [legacyStep, humanEditedStep] };
+    const profile = createQualityOutputProfile([draft]);
+    const steps = [
+      { stepNumber: 1, action: 'click the form menu', expected: 'The form opens' },
+      { ...legacyStep, stepNumber: 2 },
+      { ...humanEditedStep, stepNumber: 3 },
+    ];
+    const result = profile.parse(profile.normalize({ finalTestCases: [makeQualityCase({ steps })] }));
+    expect(result.finalTestCases[0].steps).toEqual(steps);
+  });
+
+  it('validates edited Mode B steps even when the draft has a legacy action', () => {
+    const step = { stepNumber: 1, action: 'fill the input', expected: 'Form updated' };
+    const draft = { id: 'TC-1', conditionId: 'C-1', requirementId: 'REQ-1', steps: [step] };
+    const profile = createQualityOutputProfile([draft]);
+    const edited = { ...step, expected: 'The updated form can be submitted' };
+    const raw = { finalTestCases: [makeQualityCase({ steps: [edited] })] };
+    expect(() => profile.parse(profile.normalize(raw))).toThrow(/requires intent.data/);
+  });
+
   it.each(['no changes', 'steps changed', 'testData changed'] as const)(
     'checks claimed redundancy fixes against the draft (%s)',
     (scenario) => {

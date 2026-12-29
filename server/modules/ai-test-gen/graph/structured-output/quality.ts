@@ -76,16 +76,6 @@ const QualityRuntimeSchema = z.object({
   }).optional(),
 });
 
-const QualityJsonSchema = QualityRuntimeSchema.superRefine(({ finalTestCases }, ctx) => {
-  for (const [caseIndex, testCase] of finalTestCases.entries()) {
-    for (const [stepIndex, step] of testCase.steps.entries()) {
-      for (const message of validateStepContract(step.action, step.intent as NlStepIntent | undefined)) {
-        ctx.addIssue({ code: 'custom', path: ['finalTestCases', caseIndex, 'steps', stepIndex, 'action'], message });
-      }
-    }
-  }
-});
-
 type QualityRuntimeOutput = z.infer<typeof QualityRuntimeSchema>;
 
 interface ExpectedDraftCase {
@@ -408,6 +398,31 @@ function normalizeQualityStep(step: unknown) {
   };
 }
 
+function makeQualityJsonSchema(draftCases: QualityDraftCase[]) {
+  const draftById = new Map(draftCases.map((draft) => [draft.id, draft]));
+  return QualityRuntimeSchema.superRefine(({ finalTestCases }, ctx) => {
+    for (const [caseIndex, testCase] of finalTestCases.entries()) {
+      const draftSteps = (draftById.get(testCase.id)?.steps ?? []).map((step) =>
+        QualityStepSchema.safeParse(normalizeQualityStep(structuredClone(step))),
+      );
+      for (const [stepIndex, step] of testCase.steps.entries()) {
+        // A step may move or be renumbered when another step is added or removed.
+        const inheritedIndex = draftSteps.findIndex((draft) =>
+          draft.success && draft.data.action === step.action && draft.data.expected === step.expected
+          && isDeepStrictEqual(draft.data.intent, step.intent),
+        );
+        if (inheritedIndex >= 0) {
+          draftSteps.splice(inheritedIndex, 1);
+          continue;
+        }
+        for (const message of validateStepContract(step.action, step.intent as NlStepIntent | undefined)) {
+          ctx.addIssue({ code: 'custom', path: ['finalTestCases', caseIndex, 'steps', stepIndex, 'action'], message });
+        }
+      }
+    }
+  });
+}
+
 function normalizeFinalTestCase(
   value: unknown,
   fallbackTestLevelById?: Map<string, 'component' | 'integration'>,
@@ -490,6 +505,7 @@ function normalizeCoverageMatrix(raw: Record<string, unknown>): Record<string, u
 }
 
 export function createQualityOutputProfile(draftCases: QualityDraftCase[] = []): StructuredOutputProfile<QualityRuntimeOutput> {
+  const qualityJsonSchema = makeQualityJsonSchema(draftCases);
   const expectedDraftCases: ExpectedDraftCase[] = draftCases.map((d) => ({
     id: d.id,
     conditionId: d.conditionId,
@@ -536,7 +552,7 @@ export function createQualityOutputProfile(draftCases: QualityDraftCase[] = []):
     },
     parse(normalized: unknown, source?: 'emit'): QualityRuntimeOutput {
       // Emit replacements are checked by emit_review. Inherited draft steps can include human edits.
-      const schema = source === 'emit' ? QualityRuntimeSchema : QualityJsonSchema;
+      const schema = source === 'emit' ? QualityRuntimeSchema : qualityJsonSchema;
       const parsed = validateDraftCaseCoverage(schema.parse(normalized), expectedDraftCases);
       return validateAntiRedundancy(parsed, draftCases);
     },
@@ -554,7 +570,7 @@ export function createQualityOutputProfile(draftCases: QualityDraftCase[] = []):
       });
     },
     extractionHints: [
-      'Step contract: use supported action verbs, include intent fields required by the verb, and keep expected at or below 200 chars.',
+      'Copy unchanged draft step content. For new or edited steps, use supported action verbs and include intent fields required by the verb. Keep expected at or below 200 chars.',
       '- Each step must have exactly ONE action and ONE observable expected result.',
       '- Split semicolon-separated assertions into steps. Remaining semicolons are normalized into conjunctions.',
       '  WRONG: "button is disabled; error message appears" (two assertions)',

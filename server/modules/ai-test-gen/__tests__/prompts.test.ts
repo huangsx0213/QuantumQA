@@ -445,13 +445,14 @@ describe('HTML knowledge prompt policy', () => {
   it('describes Quality retrieval, step validation and rejection accurately', () => {
     const prompt = buildQualitySystemPrompt(state);
     expect(prompt).toContain('relevant cases in Mode A, every case in Mode B');
-    expect(prompt).toContain('Mode B validates every step');
+    expect(prompt).toContain('Mode B validates only new or edited step content');
+    expect(prompt).toContain('Unchanged step content, including human edits from checkpoint 2, is exempt');
     expect(prompt).toContain('Rejected cases do not count toward coverage or export');
     expect(prompt).toContain('requirement-level observations in related coverage-row');
     expect(prompt).not.toContain('The schema requires `intent`');
   });
 
   it('bumps the prompt cache version after runtime contract changes', () => {
-    expect(computePromptVersion()).toBe('ai-test-gen-v3');
+    expect(computePromptVersion()).toBe('ai-test-gen-v4');
   });
 });

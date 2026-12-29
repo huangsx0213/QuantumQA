@@ -380,12 +380,13 @@ getAccumulatedTokenUsage(runId: string): { prompt_tokens: number; completion_tok
   getLatestQualityOutputs(runId: string): QualityOutput[] {
     const rows = this.database.prepare(`
       WITH attempts AS (
-        SELECT batch, status, output_data,
+        SELECT batch, output_data,
                ROW_NUMBER() OVER (PARTITION BY batch ORDER BY created_at DESC, rowid DESC) AS attempt_rank
         FROM test_gen_agent_logs WHERE run_id = ? AND agent_name = 'quality_manager'
+          AND status = 'COMPLETED' AND json_type(output_data, '$.finalTestCases') = 'array'
       )
       SELECT output_data FROM attempts
-      WHERE attempt_rank = 1 AND status = 'COMPLETED' AND output_data IS NOT NULL
+      WHERE attempt_rank = 1
       ORDER BY batch
     `).all(runId) as { output_data: string }[];
     return rows.map((row) => JSON.parse(row.output_data));

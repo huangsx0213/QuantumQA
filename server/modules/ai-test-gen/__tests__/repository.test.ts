@@ -165,11 +165,19 @@ describe('TestGenRepository agent log retry attempts', () => {
       { finalTestCases: [{ id: 'reviewer-edit' }] },
       { finalTestCases: [{ id: 'batch-2' }] },
     ]);
+  });
 
+  it('uses the latest successful quality output with final cases in each batch', () => {
+    const agentName = 'quality_manager';
+    const outputData = { finalTestCases: [{ id: 'case-1' }] };
+    repository.saveAgentLog({ logId: 'completed', batch: 1, agentName, status: 'COMPLETED', outputData }, 'run-1');
+    repository.saveAgentLog({ logId: 'no-cases-retry', batch: 1, agentName, status: 'COMPLETED', outputData: {} }, 'run-1');
     repository.saveAgentLog({
-      logId: 'failed-batch-2', batch: 2, agentName: 'quality_manager', status: 'FAILED',
+      logId: 'failed-retry', batch: 1, agentName, status: 'FAILED', outputData: { finalTestCases: [] },
     }, 'run-1');
-    expect(repository.getLatestQualityOutputs('run-1')).toEqual([{ finalTestCases: [{ id: 'reviewer-edit' }] }]);
+    repository.saveAgentLog({ logId: 'failed-other-batch', batch: 2, agentName, status: 'FAILED' }, 'run-1');
+
+    expect(repository.getLatestQualityOutputs('run-1')).toEqual([outputData]);
   });
 
   it('persists completion with gaps and exposes counts through run info', () => {

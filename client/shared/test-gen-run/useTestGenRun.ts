@@ -1,4 +1,4 @@
-import { latestQualityOutputs, summarizeQualityOutputs } from 'shared/recording/test-gen-results.ts';
+import { latestQualityOutputs, summarizeQualityOutputs } from '../../../shared/recording/test-gen-results.ts';
 import { useReducer, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTestGenRuns, useAgentLogs } from '../hooks/useQueryHooks';

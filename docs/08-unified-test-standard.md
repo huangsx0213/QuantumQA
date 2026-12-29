@@ -180,11 +180,11 @@ interface NlStepIntent {
 ### 3.1 AI Test Gen（生成端按词表出牌）
 
 - `DesignerRuntimeSchema` 的 steps 增加 `intent` 字段（zod 强约束，枚举校验）
-- **新增质量门**（quality.ts / designer.ts superRefine）：
-  - `actionType` 必须在生成可用词表内（🔶 预留项生成期即拒）
+- **新增质量门**（shared `validateStepContract`，由 quality.ts / designer.ts superRefine 消费）：
+  - 动词必须在生成可用词表内（🔶 预留项 `api`/`runModule` 生成期即拒）
   - `expectation.kind = 'transient'` → **直接拒绝**，要求改写为可观测终态
   - `verify`/`waitFor` 类步骤必须带 `expectation`（否则该步骤无意义）
-  - `fill`/`select` 的 `data` 必填；`navigate` 的 `data` 必须是合法 URL；`upload` 的 `data` 必填
+  - `fill`/`select`/`navigate`/`upload`/`press` 的 `data` 必填；`navigate` 的 `data` 必须是无空格的 URL 或应用内相对路径；`dialog` 的 `data` ∈ {accept, dismiss}
   - `element-state` 的 `expectation.value` ∈ {enabled, disabled, checked, unchecked}
 - Prompt 注入词表说明与正反例（复用 06 号文档的 prompt 模式）
 

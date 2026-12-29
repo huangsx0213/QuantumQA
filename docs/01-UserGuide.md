@@ -332,7 +332,7 @@ The Pipeline renders phase/node cards vertically; click any node to inspect it:
 | | `checkpoint_1` "Review Conditions" | human checkpoint 1 |
 | Design | `agent_test_designer` "Test Designer" | drafts NL test cases from conditions |
 | | `checkpoint_2` "Review Drafts" | human checkpoint 2 |
-| Quality | `agent_quality_manager` "Quality Manager" | coverage matrix + final review (auto-repairs back to Designer on issues) |
+| Quality | `agent_quality_manager` "Quality Manager" | final test cases + reconciled coverage matrix + review verdicts |
 | | `checkpoint_3` "Final Review" | final checkpoint |
 | Complete | `complete` "Test Gen Complete" | **Save to NL Test Cases** |
 

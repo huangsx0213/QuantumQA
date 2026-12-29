@@ -53,6 +53,10 @@ export interface BatchProgress {
 
 export interface RunSummary {
   totalCases: number;
+  withGaps?: boolean;
+  batchesWithGaps?: number;
+  rejectedCount?: number;
+  missingCount?: number;
   totalTokens: number;
   totalLatencyMs: number;
   totalBatches: number;
@@ -194,13 +198,17 @@ export function createFreshNodes(): TestGenNode[] {
   }));
 }
 
+export function isCompletedRun(status: string): boolean {
+  return status === 'COMPLETED' || status === 'COMPLETED_WITH_GAPS';
+}
+
 export function buildRestoredNodes(
   phase: string,
   status: string,
   totalBatches?: number,
 ): TestGenNode[] {
   const isWaiting = status === 'WAITING_REVIEW';
-  const isCompleted = status === 'COMPLETED';
+  const isCompleted = isCompletedRun(status);
   const doneNodes = PHASE_TO_DONE[phase] || (isCompleted ? ['preparation', 'agent_test_analyst', 'checkpoint_1', 'agent_test_designer', 'checkpoint_2', 'agent_quality_manager', 'checkpoint_3'] : []);
   const currentNodeId = PHASE_TO_CURRENT[phase];
   

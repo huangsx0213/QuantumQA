@@ -717,7 +717,7 @@ async function runEmitRepair<T>(deps: EmitRepairDeps<T>): Promise<{ output: T; u
     }
     try {
       const normalized = outputProfile.normalize(merged);
-      const result = outputProfile.parse(normalized);
+      const result = outputProfile.parse(normalized, 'emit');
       llmLog.success(`emit-repair converged on attempt ${attempt}`);
       observer?.onStep?.(name, 2, 'Phase 1.25: Emit-repair success');
       return { output: result, usage: totalUsage, toolCallRecords: records };
@@ -762,7 +762,7 @@ async function runEmitRepair<T>(deps: EmitRepairDeps<T>): Promise<{ output: T; u
     const completedMerged = outputProfile.emitExtract?.(completedRecords, completion.contentText, name) ?? null;
     if (completedMerged) {
       try {
-        const result = outputProfile.parse(outputProfile.normalize(completedMerged));
+        const result = outputProfile.parse(outputProfile.normalize(completedMerged), 'emit');
         llmLog.success('Phase 1.26 targeted completion converged');
         observer?.onStep?.(name, 2, 'Phase 1.26: Targeted completion success');
         return { output: result, usage: totalUsage, toolCallRecords: completedRecords };
@@ -831,7 +831,7 @@ export async function callLLMWithStructuredOutput<T>(
   if (emitResult) {
     try {
       const normalized = outputProfile.normalize(emitResult);
-      const result = outputProfile.parse(normalized);
+      const result = outputProfile.parse(normalized, 'emit');
       llmLog.success('Phase 1 emit-extract valid ── skipping JSON extraction');
       observer?.onStep?.(name, 2, 'Phase 1: Emit-tool extraction success');
       return { output: result, usage: capturedUsage, toolCallRecords };

@@ -3,6 +3,8 @@ name: istqb_use_case_testing
 description: Load the ISTQB Use Case Testing technique guide (definition, procedure, examples, common mistakes). Use when you need to design tests for cross-component user journeys and end-to-end scenarios.
 ---
 
+Examples illustrate format only. Use concrete values only when supported by input evidence.
+
 # Use Case Testing
 
 ## Definition
@@ -82,7 +84,7 @@ Use Case Testing derives test cases from use case descriptions — scenarios tha
 
 Use Case test cases are `testLevel: "integration"` and MUST:
 1. **List the flow condition ID in `coveredConditions`** — this is the condition the case verifies.
-2. **List component condition IDs in `referencedComponentConditions`** — these are atomic behaviors assumed as already-verified preconditions (covered by sibling component test cases).
+2. **List available component references in `referencedComponentConditions`** — these are assumed preconditions. Use plain IDs for same-batch component conditions and copy `availableComponentConditions[].referenceId` verbatim for earlier batches.
 3. **NOT re-assert component behavior in `steps[].expected`** — only assert the cross-component outcome (data handoff, state propagation, redirect, downstream effect).
 
 ### F12 Anti-Redundancy Example
@@ -95,7 +97,7 @@ Use Case test cases are `testLevel: "integration"` and MUST:
   "referencedComponentConditions": ["C-001"],
   "preconditions": ["Login page is loaded"],
   "steps": [
-    { "action": "Enter 'admin' into username field", "expected": "Username field displays 'admin'" },
+    { "action": "Fill '{{username}}' into username field", "expected": "Username field displays '{{username}}'" },
     { "action": "Click Submit", "expected": "Token stored in localStorage" }
   ]
 }
@@ -107,17 +109,17 @@ Step 1 re-asserts what C-001 (component condition "username field accepts input"
 {
   "testLevel": "integration",
   "coveredConditions": ["C-010"],
-  "referencedComponentConditions": ["C-001", "C-006"],
+  "referencedComponentConditions": ["C-001", "component:STORY-002:C-006"],
   "preconditions": [
-    "User account 'admin' exists in the user store with password 'admin123'",
-    "Login page is loaded at /login with username and password fields rendered"
+    "User account '{{username}}' exists in the user store with password '{{password}}'",
+    "Login page is loaded at {{login_page_path}} with username and password fields rendered"
   ],
   "steps": [
-    { "action": "Enter 'admin' into the username field", "expected": "The username field displays 'admin'" },
-    { "action": "Enter 'admin123' into the password field", "expected": "The password field shows masked characters" },
-    { "action": "Click the Sign in button", "expected": "A POST request is sent to the auth API endpoint" },
-    { "action": "Wait for the authentication response", "expected": "The auth API returns HTTP 200 with a session token" },
-    { "action": "Query localStorage", "expected": "An auth token is present in localStorage under the key 'authToken'" },
+    { "action": "Fill '{{username}}' into the username field", "expected": "The username field displays '{{username}}'" },
+    { "action": "Fill '{{password}}' into the password field", "expected": "The password field shows masked characters" },
+    { "action": "Click the {{submit_control}}", "expected": "A POST request is sent to {{login_api_path}}" },
+    { "action": "Wait for the authentication response", "expected": "The auth API returns HTTP {{success_status}} with a session token" },
+    { "action": "Query localStorage", "expected": "An auth token is present in localStorage under the key '{{token_key}}'" },
     { "action": "Observe the browser URL", "expected": "The browser navigates to the dashboard URL" }
   ]
 }
@@ -130,8 +132,8 @@ Steps 1-2 set up the input (not asserting component behavior); Steps 3-6 verify 
 
 | WRONG (behavior assertion) | RIGHT (concrete state) |
 |---|---|
-| `"Client-side validation passes (per C-006)"` | `"Login page is loaded at /login with all form fields empty"` |
-| `"Login UI is functional (per C-001)"` | `"User account 'admin' exists with password 'admin123'"` |
+| `"Client-side validation passes (per C-006)"` | `"Login page is loaded at {{login_page_path}} with all form fields empty"` |
+| `"Login UI is functional (per C-001)"` | `"User account '{{username}}' exists with password '{{password}}'"` |
 
 The behavior dependency is declared via `referencedComponentConditions`, NOT restated in `preconditions`.
 
@@ -142,32 +144,32 @@ The behavior dependency is declared via `referencedComponentConditions`, NOT res
   "id": "TC-010",
   "title": "Happy path: valid credentials authenticate, store token in localStorage, redirect to dashboard",
   "conditionId": "C-010",
-  "requirementId": "req-aut-auth-session-happy",
+  "requirementId": "STORY-001",
   "coveredConditions": ["C-010"],
-  "referencedComponentConditions": ["C-001", "C-006", "C-009"],
+  "referencedComponentConditions": ["C-001", "component:STORY-002:C-006", "C-009"],
   "priority": "critical",
   "category": "functional",
   "testLevel": "integration",
   "techniqueApplied": "Use Case Testing",
   "preconditions": [
-    "User account 'admin' exists in the user store with password 'admin123'",
-    "Login page is loaded at /login with username and password fields rendered",
+    "User account '{{username}}' exists in the user store with password '{{password}}'",
+    "Login page is loaded at {{login_page_path}} with username and password fields rendered",
     "localStorage is empty (no existing auth token)"
   ],
   "testData": [
-    "username = admin (valid partition)",
-    "password = admin123 (valid partition)"
+    "username = {{username}} (valid partition)",
+    "password = {{password}} (valid partition)"
   ],
   "steps": [
-    { "stepNumber": 1, "action": "Enter 'admin' into the username field.", "expected": "The username field displays 'admin'" },
-    { "stepNumber": 2, "action": "Enter 'admin123' into the password field.", "expected": "The password field shows masked characters" },
-    { "stepNumber": 3, "action": "Click the Sign in button.", "expected": "A POST request is sent to /api/auth/login with the entered credentials" },
-    { "stepNumber": 4, "action": "Wait for the API response.", "expected": "The auth API returns HTTP 200 with a JWT token in the response body" },
-    { "stepNumber": 5, "action": "Query localStorage for the auth token.", "expected": "localStorage contains the returned token under key 'authToken'" },
-    { "stepNumber": 6, "action": "Observe the browser URL.", "expected": "The browser navigates to /dashboard" }
+    { "stepNumber": 1, "action": "Fill the username field with '{{username}}'.", "expected": "The username field displays '{{username}}'" },
+    { "stepNumber": 2, "action": "Fill the password field with '{{password}}'.", "expected": "The password field shows masked characters" },
+    { "stepNumber": 3, "action": "Click the {{submit_control}}.", "expected": "A POST request is sent to {{login_api_path}} with the entered credentials" },
+    { "stepNumber": 4, "action": "Wait for the API response.", "expected": "The auth API returns HTTP {{success_status}} with a JWT token in the response body" },
+    { "stepNumber": 5, "action": "Query localStorage for the auth token.", "expected": "localStorage contains the returned token under key '{{token_key}}'" },
+    { "stepNumber": 6, "action": "Observe the browser URL.", "expected": "The browser navigates to {{destination_path}}" }
   ],
   "postconditions": [
-    "User is authenticated as 'admin'",
+    "User is authenticated as '{{username}}'",
     "Auth token is persisted in localStorage",
     "Dashboard page is loaded and visible"
   ],
@@ -201,7 +203,7 @@ The behavior dependency is declared via `referencedComponentConditions`, NOT res
   "testLevel": "integration",
   "techniqueApplied": "Use Case Testing",
   "preconditions": [
-    "Login page is loaded at /login with username and password fields rendered",
+    "Login page is loaded at {{login_page_path}} with username and password fields rendered",
     "No active session exists in the browser"
   ],
   "testData": [
@@ -209,12 +211,12 @@ The behavior dependency is declared via `referencedComponentConditions`, NOT res
     "password = wrongpass (invalid partition — incorrect password)"
   ],
   "steps": [
-    { "stepNumber": 1, "action": "Enter 'fakeuser123' into the username field.", "expected": "The username field displays 'fakeuser123'" },
-    { "stepNumber": 2, "action": "Enter 'wrongpass' into the password field.", "expected": "The password field shows masked characters" },
-    { "stepNumber": 3, "action": "Click the Sign in button.", "expected": "A POST request is sent to /api/auth/login with the entered credentials" },
+    { "stepNumber": 1, "action": "Fill 'fakeuser123' into the username field.", "expected": "The username field displays 'fakeuser123'" },
+    { "stepNumber": 2, "action": "Fill 'wrongpass' into the password field.", "expected": "The password field shows masked characters" },
+    { "stepNumber": 3, "action": "Click the {{submit_control}}.", "expected": "A POST request is sent to {{login_api_path}} with the entered credentials" },
     { "stepNumber": 4, "action": "Wait for the API response.", "expected": "The auth API returns HTTP 401 Unauthorized" },
     { "stepNumber": 5, "action": "Observe the error display area.", "expected": "A generic error message 'Invalid username or password' is displayed" },
-    { "stepNumber": 6, "action": "Observe the browser URL.", "expected": "The browser URL remains on /login (no redirect)" }
+    { "stepNumber": 6, "action": "Observe the browser URL.", "expected": "The browser URL remains on {{login_page_path}} (no redirect)" }
   ],
   "postconditions": [
     "Login page remains displayed with error indicator",

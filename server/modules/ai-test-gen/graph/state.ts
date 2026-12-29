@@ -169,6 +169,7 @@ export const TestGenStateAnnotation = Annotation.Root({
   // === Quality Manager Outputs ===
   finalTestCases: Annotation<FinalTestCaseContract[] | undefined>,
   coverageMatrix: Annotation<CoverageMatrixContract | undefined>,
+  qualityGaps: Annotation<boolean | undefined>,
 
   // === Generation Mode ===
   generationMode: Annotation<'component' | 'flow' | 'mixed'>,
@@ -179,6 +180,7 @@ export const TestGenStateAnnotation = Annotation.Root({
 
   // === Review Feedback ===
   humanReviewFeedback: Annotation<string>,
+  emptyOutputRetried: Annotation<{ analyst?: boolean; designer?: boolean } | undefined>,
 
 // === Skill Call Records ===
   // 有界 reducer：仅保留最近 MAX_SKILL_CALL_RECORDS 条，避免跨批次长 run 使

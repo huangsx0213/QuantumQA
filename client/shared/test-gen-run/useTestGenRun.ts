@@ -1,3 +1,4 @@
+import { latestQualityOutputs, summarizeQualityOutputs } from 'shared/recording/test-gen-results.ts';
 import { useReducer, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTestGenRuns, useAgentLogs } from '../hooks/useQueryHooks';
@@ -9,7 +10,7 @@ import type {
   NodeId, RunSummary, TestGenError, StartConfig,
   CheckpointAction, TestGenNode, BatchProgress,
 } from './types';
-import { TEST_GEN_NODE_DEFS } from './types';
+import { isCompletedRun, TEST_GEN_NODE_DEFS } from './types';
 
 export interface UseTestGenRunOptions {
   runId?: string;
@@ -55,6 +56,22 @@ export interface UseTestGenRunAPI {
   selectedAgentLog: any | null;
   startConfig: StartConfig | null;
   modelName: string | null;
+}
+
+function buildRunSummary(runInfo: any, logs: any[]): RunSummary {
+  const totalBatches = runInfo.total_batches ?? 0;
+  const qualityLogs = logs.filter((log) => log.agent_name?.replace(/_/g, '-') === 'quality-manager');
+  const quality = runInfo.quality_summary ?? summarizeQualityOutputs(latestQualityOutputs(qualityLogs), totalBatches).stats;
+  return {
+    totalCases: quality.totalCases,
+    withGaps: runInfo.status === 'COMPLETED_WITH_GAPS',
+    batchesWithGaps: quality.batchesWithGaps,
+    rejectedCount: quality.rejectedCount,
+    missingCount: quality.missingCount,
+    totalTokens: runInfo.token_usage?.total_tokens ?? 0,
+    totalLatencyMs: logs.reduce((sum, log) => sum + (log.latency_ms ?? 0), 0),
+    totalBatches,
+  };
 }
 
 export function useTestGenRun(currentProjectId: string | null, options?: UseTestGenRunOptions): UseTestGenRunAPI {
@@ -181,22 +198,6 @@ export function useTestGenRun(currentProjectId: string | null, options?: UseTest
         logs = await api.logs(runId);
       }
 
-      const completedLogs = logs.filter((l: any) => l.status === 'COMPLETED');
-      const totalCases = completedLogs.reduce((sum: number, l: any) => {
-        const od = l.output_data;
-        if (!od) return sum;
-        const finalCases = od.finalTestCases;
-        const count = Array.isArray(finalCases) ? finalCases.length : 0;
-        return sum + count;
-      }, 0);
-      const tu = runInfo.token_usage;
-      const summary = {
-        totalCases,
-        totalTokens: tu?.total_tokens || 0,
-        totalLatencyMs: logs.reduce((sum: number, l: any) => sum + (l.latency_ms ?? 0), 0),
-        totalBatches: runInfo.total_batches || 0,
-      };
-
       queryClient.setQueryData([...queryKeys.testGen.logs(runId), 'all'], logs);
       lastMergedLogsRef.current = logs;
       dispatch({
@@ -208,13 +209,13 @@ export function useTestGenRun(currentProjectId: string | null, options?: UseTest
         totalBatches: runInfo.total_batches,
         checkpointData,
         logs,
-        summary,
+        summary: buildRunSummary(runInfo, logs),
         modelName: runInfo.model_name,
         startConfig: runInfo.config,
       });
 
       // For completed/failed/waiting-review runs, load persisted thinking data
-      if (runInfo.status === 'COMPLETED' || runInfo.status === 'FAILED' || runInfo.status === 'WAITING_REVIEW') {
+      if (isCompletedRun(runInfo.status) || runInfo.status === 'FAILED' || runInfo.status === 'WAITING_REVIEW') {
         try {
           console.log('[useTestGenRun] Loading persisted thinking data for run', runId);
           const thinkingData = await api.getThinkingData(runId);
@@ -317,6 +318,9 @@ export function useTestGenRun(currentProjectId: string | null, options?: UseTest
           }
         }
         const logs = await api.logs(state.runId);
+        if (isCompletedRun(runInfo.status)) {
+          dispatch({ type: 'SET_RUN_SUMMARY', summary: buildRunSummary(runInfo, logs) });
+        }
         if (logs.length > 0) {
           dispatch({ type: 'MERGE_AGENT_LOGS', logs });
         }

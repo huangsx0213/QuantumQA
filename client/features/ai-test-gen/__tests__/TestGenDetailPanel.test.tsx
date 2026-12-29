@@ -5,6 +5,30 @@ import { describe, expect, it, vi } from 'vitest';
 import { TestGenDetailPanel } from '../TestGenDetailPanel';
 
 describe('TestGenDetailPanel', () => {
+  it('labels a degraded completion and shows exportable, rejected and uncovered totals', () => {
+    render(
+      <TestGenDetailPanel
+        node={{ id: 'complete', label: 'Complete', kind: 'complete', status: 'completed' }}
+        agentLog={null}
+        checkpointData={null}
+        thinkingText={null}
+        runSummary={{
+          totalCases: 0, totalTokens: 42, totalLatencyMs: 300, totalBatches: 1,
+          withGaps: true, rejectedCount: 2, missingCount: 3, batchesWithGaps: 1,
+        }}
+        agentLogs={[]}
+        onClose={vi.fn()}
+        onApprove={vi.fn()}
+        onRetry={vi.fn()}
+        onToggleReview={vi.fn()}
+        onDoneReviewing={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('Completed with gaps')).toBeInTheDocument();
+    expect(screen.getByText(/0 exportable cases/)).toBeInTheDocument();
+    expect(screen.getByText(/2 rejected · 3 missing conditions/)).toBeInTheDocument();
+  });
+
   it('renders preparation summary details for preparation nodes', () => {
     render(
       <TestGenDetailPanel

@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import type { RunSummary } from '@/shared/test-gen-run/types';
+import { latestQualityOutputs, summarizeQualityOutputs } from 'shared/recording/test-gen-results.ts';
 import {
   X,
   Brain,
@@ -50,7 +52,7 @@ interface NodeDetailProps {
   agentLog: any | null;
   checkpointData: any | null;
   thinkingText: import('../../shared/test-gen-run/types').ThinkingEntry[] | null;
-  runSummary: { totalCases: number; totalTokens: number; totalLatencyMs: number; totalBatches: number } | null;
+  runSummary: RunSummary | null;
   agentLogs?: any[];
   startConfig?: {
     mode?: string;
@@ -2789,7 +2791,7 @@ function CheckpointEditView({ checkpointData, onDataChange, readOnly }: {
 
 
 
-function CompleteNodeView({ runSummary, node, agentLogs }: { runSummary: any; node: any; agentLogs?: any[] }) {
+function CompleteNodeView({ runSummary, node, agentLogs }: { runSummary: RunSummary | null; node: any; agentLogs?: any[] }) {
   const meta = node?.meta || {};
   const cases = runSummary?.totalCases ?? meta.totalCases ?? meta.outputCount ?? 0;
   const tokens = runSummary?.totalTokens ?? meta.totalTokens ?? meta.tokenUsage ?? 0;
@@ -2798,11 +2800,8 @@ function CompleteNodeView({ runSummary, node, agentLogs }: { runSummary: any; no
 
   const finalTestCases = useMemo(() => {
     if (!agentLogs) return [];
-    const qmLogs = agentLogs.filter((l: any) => {
-      const name = (l.agent_name || '').replace(/_/g, '-');
-      return name === 'quality-manager' && l.output_data?.finalTestCases;
-    });
-    return qmLogs.flatMap((l: any) => l.output_data.finalTestCases);
+    const qualityLogs = agentLogs.filter((log) => log.agent_name?.replace(/_/g, '-') === 'quality-manager');
+    return summarizeQualityOutputs(latestQualityOutputs(qualityLogs)).cases;
   }, [agentLogs]);
 
   // Test level breakdown for summary stats
@@ -2831,8 +2830,15 @@ function CompleteNodeView({ runSummary, node, agentLogs }: { runSummary: any; no
             </div>
 
             <div className="flex-1 min-w-0">
-              <h4 className="text-xl font-extrabold text-slate-800 tracking-tight">Test Gen Complete</h4>
-              <p className="text-sm text-slate-500 mt-1">All stages completed. <span className="font-semibold text-emerald-600">{finalTestCases.length} test cases</span> generated.</p>
+              <h4 className="text-xl font-extrabold text-slate-800 tracking-tight">
+                {runSummary?.withGaps ? 'Completed with gaps' : 'Test Gen Complete'}
+              </h4>
+              <p className="text-sm text-slate-500 mt-1">
+                {cases} exportable cases
+                {runSummary?.withGaps && (
+                  <span className="font-semibold text-amber-700"> · {runSummary.rejectedCount ?? 0} rejected · {runSummary.missingCount ?? 0} missing conditions · {runSummary.batchesWithGaps ?? 0} affected batches</span>
+                )}
+              </p>
             </div>
 
             <div className="flex items-center gap-5 shrink-0">

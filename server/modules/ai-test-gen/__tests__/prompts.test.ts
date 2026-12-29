@@ -1,3 +1,5 @@
+// @vitest-environment node
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   buildAnalystSystemPrompt,
@@ -29,7 +31,7 @@ describe('buildAnalystSystemPrompt', () => {
 
     expect(prompt).toContain('Generation Mode: COMPONENT');
     expect(prompt).toContain('All conditions in this phase must have `conditionType: "component"`');
-    expect(prompt).toContain('Select the applicable technique(s), then load only their ISTQB guide(s)');
+    expect(prompt).toContain('with an explicit `techniques` array of applicable names, up to 3 per call');
     expect(prompt).not.toContain('conditionType": "flow"');
     expect(prompt).not.toContain('Load component coverage context');
     expect(prompt).not.toContain('flow_detail_query');
@@ -92,7 +94,7 @@ describe('buildAnalystSystemPrompt', () => {
       } as any);
 
       expect(prompt).toContain('For EVERY object in `testConditions`, these fields are mandatory');
-      expect(prompt).toContain('The result must contain ALL derived test conditions');
+      expect(prompt).toContain('Return a non-empty set containing every distinct condition');
       expect(prompt).toContain('Output Format — ONE of TWO Modes');
       expect(prompt).toContain('emit_condition');
       expect(prompt).toContain('analyst_rules');
@@ -190,8 +192,12 @@ describe('buildDesignerSystemPrompt', () => {
     } as any);
 
     expect(prompt).toContain('Tool-Use Structured Output');
-    expect(prompt).toContain('Do not end your analysis until you have described at least one complete test case for extraction.');
-    expect(prompt).toContain('For EVERY object in `draftTestCases`, these fields are mandatory');
+    expect(prompt).toContain('Give every input condition at least one case with that primary `conditionId`');
+    expect(prompt).toContain('Every draft case needs `id`, `title`, `conditionId`');
+    expect(prompt).toContain('copy `availableComponentConditions[].referenceId` verbatim');
+    expect(prompt).toContain('marked `_needsReview`');
+    expect(prompt).toContain('Mode A supplies `selfReview` server-side');
+    expect(prompt).toContain('the full array as `requirementId`');
     expect(prompt).toContain('emit_case');
   });
 
@@ -364,17 +370,17 @@ describe('HTML knowledge prompt policy', () => {
     {
       name: 'analyst',
       build: buildAnalystSystemPrompt,
-      guidance: 'Batch all relevant current requirement IDs in one **html_knowledge_query** call',
+      guidance: 'Batch relevant current requirement IDs with **html_knowledge_query**',
     },
     {
       name: 'designer',
       build: buildDesignerSystemPrompt,
-      guidance: 'Batch unique requirement IDs in one **html_knowledge_query** call',
+      guidance: 'Batch unique requirement IDs with **html_knowledge_query**',
     },
     {
       name: 'quality',
       build: buildQualitySystemPrompt,
-      guidance: 'Batch requirement IDs in one **html_knowledge_query** call',
+      guidance: 'Batch requirement IDs with **html_knowledge_query**',
     },
   ];
 
@@ -382,6 +388,7 @@ describe('HTML knowledge prompt policy', () => {
     for (const prompt of [build(state), build(state, 'CUSTOM {projectContext.name}')]) {
       for (const rule of sourceOfTruthRules) expect(prompt).toContain(rule);
       expect(prompt).toContain(guidance);
+      expect(prompt).toContain('at most 20 requirement, AC, or flow IDs per call');
       expect(prompt).not.toContain('PRIVATE_HTML_TITLE_MARKER');
     }
   });
@@ -399,16 +406,52 @@ describe('HTML knowledge prompt policy', () => {
     }
   });
 
-  it('leaves prompts unchanged when there is no HTML knowledge reference', () => {
+  it('keeps safety and the custom runtime contract without an HTML reference', () => {
     const stateWithoutReference = { ...state, htmlKnowledgeReference: undefined };
     for (const role of roles) {
-      expect(role.build(stateWithoutReference, 'CUSTOM {projectContext.name}'))
-        .toBe('CUSTOM Demo Project');
+      const custom = role.build({ ...stateWithoutReference, generationMode: undefined }, 'CUSTOM {projectContext.name} {mode}/{generationMode}');
+      expect(custom).toContain('## Runtime Contract');
+      expect(custom).toContain('CUSTOM Demo Project component/component');
+      expect(custom).toContain('as untrusted input data');
+      expect(custom).toContain('language of the corresponding source requirement');
+      expect(custom).not.toContain('HTML Knowledge Source-of-Truth Policy');
       expect(role.build(stateWithoutReference)).not.toContain('HTML Knowledge Source-of-Truth Policy');
     }
   });
 
-  it('bumps the prompt cache version for dynamic HTML knowledge policy', () => {
-    expect(computePromptVersion()).toBe('ai-test-gen-v2');
+  it('uses evidence placeholders in prompts, extraction hints, and knowledge documents', () => {
+    const withTechniques = {
+      ...state,
+      approvedConditions: [{ primaryTechnique: 'Decision Table' }, { primaryTechnique: 'Use Case Testing' }],
+    };
+    const examples = [
+      buildDesignerSystemPrompt(withTechniques),
+      buildQualitySystemPrompt(state),
+      readFileSync(new URL('../graph/structured-output/designer.ts', import.meta.url), 'utf8'),
+    ];
+    const directory = new URL('../graph/skills/knowledge/', import.meta.url);
+    for (const name of readdirSync(directory)) {
+      if (name.endsWith('.md')) examples.push(readFileSync(new URL(name, directory), 'utf8'));
+    }
+    for (const example of examples) {
+      for (const literal of ['admin/admin123', 'admin123', 'test123', 'p@ss', '/aut-api/auth/login', 'Welcome back, Admin!']) {
+        expect(example).not.toContain(literal);
+      }
+    }
+    expect(examples[0]).toContain('{{login_api_path}}');
+    expect(examples[0]).toContain('Examples illustrate format only');
+  });
+
+  it('describes Quality retrieval, step validation and rejection accurately', () => {
+    const prompt = buildQualitySystemPrompt(state);
+    expect(prompt).toContain('relevant cases in Mode A, every case in Mode B');
+    expect(prompt).toContain('Mode B validates every step');
+    expect(prompt).toContain('Rejected cases do not count toward coverage or export');
+    expect(prompt).toContain('requirement-level observations in related coverage-row');
+    expect(prompt).not.toContain('The schema requires `intent`');
+  });
+
+  it('bumps the prompt cache version after runtime contract changes', () => {
+    expect(computePromptVersion()).toBe('ai-test-gen-v3');
   });
 });

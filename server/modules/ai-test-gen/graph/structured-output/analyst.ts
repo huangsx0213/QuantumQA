@@ -19,7 +19,7 @@ const AnalystRuntimeSchema = z.object({
   }),
   // SSOT：TestCondition 字段结构取自 shared/recording/agent-contracts.ts。
   // 业务门（conditionType/flowStepRefs/requirementId/dependencies 交叉校验）在 parse 阶段叠加。
-  testConditions: z.array(testConditionContractSchema),
+  testConditions: z.array(testConditionContractSchema).min(1),
 });
 
 type AnalystRuntimeOutput = z.infer<typeof AnalystRuntimeSchema>;
@@ -321,7 +321,7 @@ return {
     },
     formatValidationError(error: unknown): string {
       return formatZodValidationError(error, {
-        testConditions: 'Provide testConditions as an array with complete condition details.',
+        testConditions: 'Provide a non-empty testConditions array with complete condition details. Use batch story IDs; any recognized AC or flow blueprint IDs are mapped to their parent story.',
         'testConditions.category': 'Set category explicitly, for example functional, ui, api, boundary, edge, error, validation, or performance.',
         'testConditions.requirementId': 'Each condition must carry the source requirementId from the analyzed requirement.',
         'testConditions.conditionType': 'Set conditionType to "component" (atomic behavior from a requirement AC) or "flow" (cross-component interaction from a flow step).',

@@ -45,6 +45,7 @@ const pipelineRepo = vi.hoisted(() => ({
   updateRunState: vi.fn(),
   getRunState: vi.fn(() => null),
   getAgentLogs: vi.fn(() => []),
+  getLatestQualityOutputs: vi.fn(() => []),
   getPromptOverride: vi.fn(),
   touchRun: vi.fn(),
   updateAgentLogOutput: vi.fn(),

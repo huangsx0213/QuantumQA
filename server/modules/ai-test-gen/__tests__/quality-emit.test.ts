@@ -114,7 +114,7 @@ describe('Quality emit-extract merge', () => {
     const raw = profile.emitExtract!(records, '', 'quality_manager');
     expect(raw).not.toBeNull();
 
-    const parsed = profile.parse(profile.normalize(raw!));
+    const parsed = profile.parse(profile.normalize(raw!), 'emit');
     expect(parsed.finalTestCases).toHaveLength(2);
 
     const tc1 = parsed.finalTestCases.find((c) => c.id === 'TC-1')!;
@@ -125,6 +125,7 @@ describe('Quality emit-extract merge', () => {
 
     const tc2 = parsed.finalTestCases.find((c) => c.id === 'TC-2')!;
     expect(tc2.status).toBe('approved_with_changes');
+    expect(tc2.steps[0].action).toBe('Submit the order form');
     expect(tc2.testData).toEqual(['quantity = 0 (one below minimum 1)']);
 
     // coverageMatrix raw present so reconcileCoverageMatrix can fill the rest
@@ -137,7 +138,7 @@ describe('Quality emit-extract merge', () => {
     ];
     const profile = createQualityOutputProfile(draftCases);
     const raw = profile.emitExtract!(records, '', 'quality_manager');
-    expect(() => profile.parse(profile.normalize(raw!))).toThrow(/Missing final reviewed cases for draft case ids: TC-2/);
+    expect(() => profile.parse(profile.normalize(raw!), 'emit')).toThrow(/Missing final reviewed cases for draft case ids: TC-2/);
   });
 
   it('takes the LAST emit_review for the same caseId (overwrite)', () => {
@@ -148,7 +149,7 @@ describe('Quality emit-extract merge', () => {
     ];
     const profile = createQualityOutputProfile(draftCases);
     const raw = profile.emitExtract!(records, '', 'quality_manager');
-    const parsed = profile.parse(profile.normalize(raw!));
+    const parsed = profile.parse(profile.normalize(raw!), 'emit');
     const tc1 = parsed.finalTestCases.find((c) => c.id === 'TC-1')!;
     expect(tc1.status).toBe('rejected');
   });

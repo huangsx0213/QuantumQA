@@ -31,7 +31,7 @@ const finalStepSchema = z.object({
 
 const emitReviewArgsSchema = z.object({
   caseId: z.string().min(1).max(200).describe('The draft case id being reviewed (e.g. "TC-001"). Repeating it overwrites the previous review.'),
-  status: z.enum(['approved', 'approved_with_changes', 'rejected']).describe('The review verdict for this case.'),
+  status: z.enum(['approved', 'approved_with_changes', 'rejected']).describe('The review verdict for this case. Prefer fixing defects with approved_with_changes. An unsalvageable rejected case is excluded from export and coverage.'),
   reviewSummary: z.string().min(1).max(3000).describe('One- or two-sentence summary of the review outcome and any changes made.'),
   changeLog: z.array(changeLogEntrySchema).default([]).describe('Field-level changes; empty array when the case is untouched or just approved.'),
   steps: z.array(finalStepSchema).min(1).max(200).optional().describe('FULL replacement steps array for this case. Omit to keep the draft steps unchanged (the common case).'),
@@ -74,7 +74,7 @@ export const emitReviewSkill: SkillDefinition = {
 
 export const emitCoverageRowSkill: SkillDefinition = {
   name: 'emit_coverage_row',
-  description: 'Emit your semantic assessment (conditionSummary, optional notes) for ONE Analyst condition. Call ONCE per condition. The system deterministically computes coveredByCaseIds, coverageStatus, testLevel, primaryTechnique, category, and the summary — do NOT emit those. ',
+  description: 'Emit your semantic assessment (conditionSummary, optional notes) for ONE Analyst condition. Supply one row per condition where possible. The server backfills missing rows from the condition text and deterministically computes coveredByCaseIds, coverageStatus, testLevel, primaryTechnique, category, and the summary — do NOT emit those. ',
   schema: emitCoverageRowArgsSchema,
   func: async (args) => buildEmitCoverageRowAck(String(args.conditionId)),
   summarizeForState: (input) => ({

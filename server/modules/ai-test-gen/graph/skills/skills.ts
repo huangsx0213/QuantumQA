@@ -173,7 +173,7 @@ function createIstqbGuideSkill(): SkillDefinition {
   const loadedGuideSets = new Set<string>();
   return {
   name: 'istqb_guide',
-  description: 'Load ISTQB technique guide(s). Pass the SPECIFIC techniques/test levels you need (e.g. ["Equivalence Partitioning"]) — each run, load ONLY the 1-2 techniques your conditions actually use; loading all 6 wastes context. Use when you need methodology, steps, examples, or common mistakes for a test design technique or test level.',
+  description: 'Load ISTQB technique guide(s). Pass an explicit techniques array with up to 3 techniques or test levels per call. Omit techniques for the compact overview only. Call again for additional guides. Use when you need methodology, steps, examples, or common mistakes for a test design technique or test level.',
   schema: z.object({
     techniques: z
       .array(z.string())

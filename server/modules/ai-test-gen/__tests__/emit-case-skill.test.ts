@@ -313,6 +313,16 @@ describe('createEmitCaseSkill — call-time conditionId validation', () => {
     }
   });
 
+  it('accepts the injected referenceId and rejects the plain external id in flow batches', () => {
+    const external = 'component:REQ-OTHER:C-003';
+    const skill = createEmitCaseSkill([validConditions[1]], [external]);
+    const draft = { ...validCase, conditionId: 'C-002', testLevel: 'integration' };
+    expect(skill.schema.safeParse({ ...draft, referencedComponentConditions: [external] }).success).toBe(true);
+    const invalid = skill.schema.safeParse({ ...draft, referencedComponentConditions: ['C-003'] });
+    expect(invalid.success).toBe(false);
+    if (!invalid.success) expect(invalid.error.issues[0].message).toContain('availableComponentConditions[].referenceId');
+  });
+
   it('returns the static singleton when no conditions are provided', () => {
     expect(createEmitCaseSkill()).toBe(emitCaseSkill);
   });

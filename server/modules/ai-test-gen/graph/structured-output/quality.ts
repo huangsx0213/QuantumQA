@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { nlStepIntentSchema } from 'shared/recording/nl-intent.ts';
+import { isDeepStrictEqual } from 'node:util';
+import { nlStepIntentSchema, validateStepContract, type NlStepIntent } from 'shared/recording/nl-intent.ts';
 import {
   finalTestCaseContractSchema,
   type CoverageMatrixContract,
@@ -22,42 +23,17 @@ import type { StructuredOutputProfile } from './profile.ts';
 import { throwRepairGap } from './repair-plan.ts';
 import { Log } from '../../../../shared/services/logger.ts';
 
-// F19: step atomicity hard constraint — keep `expected` to a single observable
-// outcome. Bundled assertions (containing ";" + conjunction, or > 200 chars) are
-// rejected because the LLM is supposed to split them into separate steps.
-const atomicExpected = (value: string): true | string => {
-  const v = String(value ?? '');
-  if (v.length > 200) {
-    return `expected must be a single observable outcome (<= 200 chars), got ${v.length} chars. Split into multiple steps. Value: "${v.slice(0, 80)}${v.length > 80 ? '...' : ''}"`;
-  }
-  // Reject multiple semicolon-separated assertions in a single expected.
-  const segments = v.split(/[;；]/).map((s) => s.trim()).filter(Boolean);
-  if (segments.length > 1) {
-    return `expected must contain a single assertion (found ${segments.length} semicolon-separated segments). Split into multiple steps — one assertion per step. Value: "${v.slice(0, 80)}${v.length > 80 ? '...' : ''}"`;
-  }
-  return true;
-};
+const QualityStepSchema = z.object({
+  stepNumber: z.number(),
+  action: z.string(),
+  intent: nlStepIntentSchema.optional(),
+  expected: z.string().max(200),
+});
 
 const QualityCaseSchema = z.object({
   ...finalTestCaseContractSchema.shape,
   testData: z.array(coercedStringSchema),
-  steps: z.array(z.object({
-    stepNumber: z.number(),
-    action: z.string(),
-    // 统一测试标准（docs/08）：透传 Designer 产出的结构化意图。
-    // 可选——缺失时 Recorder 回退推断链路；prompt 要求原样保留不得改写。
-    intent: nlStepIntentSchema.optional(),
-    // F19: refine each step's `expected` for atomicity.
-    expected: z.string().superRefine((val, ctx) => {
-      const r = atomicExpected(val);
-      if (r !== true) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: r,
-        });
-      }
-    }),
-  })),
+  steps: z.array(QualityStepSchema),
 });
 
 const QualityRuntimeSchema = z.object({
@@ -65,10 +41,7 @@ const QualityRuntimeSchema = z.object({
     (value) => Array.isArray(value) ? value : [],
     z.array(QualityCaseSchema).min(1),
   ),
-  // Coverage matrix: F27 — REQUIRED for new runs (was optional for backward compat).
-  // The LLM is the source of truth: one row per Analyst conditionId.
-  // Marked optional in the schema so legacy/older runs that pre-date F27 still
-  // parse. The Quality prompt makes the field MANDATORY for new runs.
+  // Coverage rows supply observations. Reconciliation fills missing rows and computes coverage.
   coverageMatrix: z.object({
     rows: z.array(z.object({
       conditionId: z.string(),
@@ -101,6 +74,16 @@ const QualityRuntimeSchema = z.object({
       byConditionType: z.record(z.string(), z.number()).optional(),
     }),
   }).optional(),
+});
+
+const QualityJsonSchema = QualityRuntimeSchema.superRefine(({ finalTestCases }, ctx) => {
+  for (const [caseIndex, testCase] of finalTestCases.entries()) {
+    for (const [stepIndex, step] of testCase.steps.entries()) {
+      for (const message of validateStepContract(step.action, step.intent as NlStepIntent | undefined)) {
+        ctx.addIssue({ code: 'custom', path: ['finalTestCases', caseIndex, 'steps', stepIndex, 'action'], message });
+      }
+    }
+  }
 });
 
 type QualityRuntimeOutput = z.infer<typeof QualityRuntimeSchema>;
@@ -350,16 +333,22 @@ function detectRedundancy(
 
 function validateAntiRedundancy(
   parsed: QualityRuntimeOutput,
+  draftCases: QualityDraftCase[],
 ): QualityRuntimeOutput {
-  // Only run the check when the LLM did NOT log a `Redundancy` fix in changeLog.
-  // If the LLM has already addressed redundancy for a case, we trust it.
+  const draftById = new Map(draftCases.map((draft) => [draft.id, draft]));
   const changedCaseIds = new Set<string>();
   for (const tc of parsed.finalTestCases) {
-    for (const change of tc.changeLog) {
-      const reason = String(change.reason ?? '').toLowerCase();
-      if (reason.includes('redundan') || reason.includes('overlap') || reason.includes('non-overlap')) {
-        changedCaseIds.add(tc.id);
-      }
+    if (!tc.changeLog.some((change) => /redundan|overlap/i.test(change.reason))) continue;
+    const draft = draftById.get(tc.id);
+    if (!draft) continue;
+    const draftSteps = draft.steps?.map((step) => {
+      const normalized = normalizeQualityStep(structuredClone(step));
+      const baseline = QualityStepSchema.safeParse(normalized);
+      return baseline.success ? baseline.data : normalized;
+    });
+    if ((draftSteps && !isDeepStrictEqual(draftSteps, tc.steps))
+      || (draft.testData && !isDeepStrictEqual(draft.testData, tc.testData))) {
+      changedCaseIds.add(tc.id);
     }
   }
   const flags = detectRedundancy(parsed.finalTestCases).filter(
@@ -409,23 +398,23 @@ function coerceChangeLogValue(v: unknown): string | undefined {
   return String(v);
 }
 
+function normalizeQualityStep(step: unknown) {
+  const raw = step && typeof step === 'object' ? step as Record<string, unknown> : {};
+  return {
+    ...raw,
+    stepNumber: coerceNumber(raw.stepNumber),
+    intent: normalizeNlStepIntent(raw.intent),
+    expected: normalizeAtomicExpected(raw.expected),
+  };
+}
+
 function normalizeFinalTestCase(
   value: unknown,
   fallbackTestLevelById?: Map<string, 'component' | 'integration'>,
 ): Record<string, unknown> {
   const tc = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   const steps = Array.isArray(tc.steps)
-    ? tc.steps.map((step) => {
-        const normalizedStep = step && typeof step === 'object' ? step as Record<string, unknown> : {};
-        return {
-          ...normalizedStep,
-          stepNumber: coerceNumber(normalizedStep.stepNumber),
-          intent: normalizeNlStepIntent(normalizedStep.intent),
-          // 分号拼接的 expected 剥离为主断言（Quality 评审时 LLM 常把两个断言并一句，
-          // 触发 atomicExpected 整批拒绝；确定性保留第一段避免 3 次重跑）
-          expected: normalizeAtomicExpected(normalizedStep.expected),
-        };
-      })
+    ? tc.steps.map(normalizeQualityStep)
     : tc.steps;
 
   const changeLog = nullToEmptyArray(tc.changeLog as Record<string, unknown>[] | null | undefined)
@@ -508,7 +497,6 @@ export function createQualityOutputProfile(draftCases: QualityDraftCase[] = []):
     expectedTestLevel: d.testLevel ?? d.expectedTestLevel,
     coveredConditions: d.coveredConditions ?? [],
     referencedComponentConditions: d.referencedComponentConditions ?? [],
-    steps: d.steps,
   }));
   return {
     toolSchema: makeSchemaOpenAICompatible(zodToJsonSchema(QualityRuntimeSchema)),
@@ -546,27 +534,29 @@ export function createQualityOutputProfile(draftCases: QualityDraftCase[] = []):
       }
       return normalized;
     },
-    parse(normalized: unknown): QualityRuntimeOutput {
-      const parsed = validateDraftCaseCoverage(QualityRuntimeSchema.parse(normalized), expectedDraftCases);
-      return validateAntiRedundancy(parsed);
+    parse(normalized: unknown, source?: 'emit'): QualityRuntimeOutput {
+      // Emit replacements are checked by emit_review. Inherited draft steps can include human edits.
+      const schema = source === 'emit' ? QualityRuntimeSchema : QualityJsonSchema;
+      const parsed = validateDraftCaseCoverage(schema.parse(normalized), expectedDraftCases);
+      return validateAntiRedundancy(parsed, draftCases);
     },
     formatValidationError(error: unknown): string {
       return formatZodValidationError(error, {
         finalTestCases: 'Provide finalTestCases as a non-empty array of reviewed test cases, and preserve every input draft case id exactly once.',
         'finalTestCases.testLevel': 'Each final test case must declare testLevel as either "component" or "integration" (preserve from draft).',
         'finalTestCases.coveredConditions': 'Each final test case must list the Analyst conditionIds it covers.',
-        'finalTestCases.referencedComponentConditions': 'Integration (testLevel="integration") cases MUST list at least one component condition they assume as a precondition.',
+        'finalTestCases.referencedComponentConditions': 'Preserve the draft references. Integration cases use an empty list only when no component conditions are available.',
         'finalTestCases.tags': 'Use an array, not null, for tags.',
         'finalTestCases.changeLog': 'Use an array, not null, for changeLog.',
-        coverageMatrix: 'coverageMatrix is REQUIRED: one row per Analyst condition, plus a summary object. F27.',
+        coverageMatrix: 'Supply coverage rows with condition observations where available. Missing rows and computed coverage are reconciled by the server.',
         'coverageMatrix.rows': 'Each row must reference a real Analyst conditionId and list coveredByCaseIds from finalTestCases.',
         'coverageMatrix.summary': 'Provide totalConditions, coveredConditions, missingConditions, byTestLevel, byTechnique, byCategory. byConditionType is optional but recommended.',
       });
     },
     extractionHints: [
-      'Step atomicity (HARD constraint — schema validation will reject violations):',
+      'Step contract: use supported action verbs, include intent fields required by the verb, and keep expected at or below 200 chars.',
       '- Each step must have exactly ONE action and ONE observable expected result.',
-      '- `expected` must be ≤ 200 chars and contain NO semicolons separating multiple assertions.',
+      '- Split semicolon-separated assertions into steps. Remaining semicolons are normalized into conjunctions.',
       '  WRONG: "button is disabled; error message appears" (two assertions)',
       '  RIGHT: split into two steps — step A expected "button is disabled", step B expected "error message appears".',
       '- `action` must be a single operation (no "and"/"then"/"with X/Y" bundling).',
@@ -604,17 +594,14 @@ export function reconcileCoverageMatrix(
   if (!conditions.length) return { rows: [], summary: { totalConditions: 0, coveredConditions: 0, missingConditions: 0, byTestLevel: {}, byTechnique: {}, byCategory: {} } } as any;
   const llmRows = llmMatrix?.rows ?? [];
 
-  // Build conditionId → testCaseIds mapping from finalTestCases (only non-rejected cases contribute to coverage)
+  // A condition needs an exportable primary case. Additional traceability claims stay on the case.
   const caseIdsByCondition = new Map<string, string[]>();
   for (const tc of finalTestCases) {
-    if (tc.status === 'rejected') continue;
-    const allCondIds = new Set<string>();
-    if (tc.conditionId) allCondIds.add(tc.conditionId);
-    for (const cid of tc.coveredConditions ?? []) allCondIds.add(cid);
-    for (const cid of allCondIds) {
-      if (!caseIdsByCondition.has(cid)) caseIdsByCondition.set(cid, []);
-      caseIdsByCondition.get(cid)!.push(tc.id);
-    }
+    if (tc.status !== 'approved' && tc.status !== 'approved_with_changes') continue;
+    if (!tc.conditionId) continue;
+    const caseIds = caseIdsByCondition.get(tc.conditionId) ?? [];
+    caseIds.push(tc.id);
+    caseIdsByCondition.set(tc.conditionId, caseIds);
   }
 
   // Build LLM row lookup (for notes, conditionSummary, flowStepRef)

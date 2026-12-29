@@ -1,5 +1,5 @@
 import type { TestGenRunState, TestGenReducerAction, TestGenNode, NodeId } from './types';
-import { createFreshNodes, buildRestoredNodes } from './types';
+import { createFreshNodes, buildRestoredNodes, isCompletedRun } from './types';
 
 const CHECKPOINT_NODE_IDS: Record<number, NodeId> = { 1: 'checkpoint_1', 2: 'checkpoint_2', 3: 'checkpoint_3' };
 const AGENT_NAME_TO_NODE_ID: Record<string, NodeId> = {
@@ -237,6 +237,10 @@ if (type === 'pipeline:context' || type === 'pipeline:budget' || type === 'phase
         case 'pipeline:complete':
           runSummary = {
             totalCases: data.stats?.totalCases || 0,
+            withGaps: data.status === 'COMPLETED_WITH_GAPS',
+            batchesWithGaps: data.stats?.batchesWithGaps,
+            rejectedCount: data.stats?.rejectedCount,
+            missingCount: data.stats?.missingCount,
             totalTokens: data.stats?.totalTokens || 0,
             totalLatencyMs: data.stats?.totalLatencyMs || 0,
             totalBatches: data.stats?.totalBatches || 0,
@@ -306,7 +310,7 @@ if (type === 'pipeline:context' || type === 'pipeline:budget' || type === 'phase
       const restoredNodes = buildRestoredNodes(
         action.phase, action.status, action.totalBatches,
       );
-      const isRunning = action.status !== 'COMPLETED' && action.status !== 'FAILED';
+      const isRunning = !isCompletedRun(action.status) && action.status !== 'FAILED';
       const waitingNode = action.status === 'WAITING_REVIEW'
         ? restoredNodes.find(n => n.status === 'waiting')
         : undefined;
@@ -420,7 +424,7 @@ if (type === 'pipeline:context' || type === 'pipeline:budget' || type === 'phase
       const restoredNodes = buildRestoredNodes(
         action.phase, action.status, action.totalBatches,
       );
-      const isRunning = action.status !== 'COMPLETED' && action.status !== 'FAILED';
+      const isRunning = !isCompletedRun(action.status) && action.status !== 'FAILED';
       const waitingNode = action.status === 'WAITING_REVIEW'
         ? restoredNodes.find(n => n.status === 'waiting')
         : undefined;

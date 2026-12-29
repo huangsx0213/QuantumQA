@@ -313,7 +313,7 @@ recordAgentComplete(agentName: string, params: {
     this.persistThinkingData();
   }
 
-  markComplete(stats: { totalCases: number; totalBatches: number }): void {
+  markComplete(stats: { totalCases: number; totalBatches: number; rejectedCount: number; missingCount: number; duplicateCount: number; batchesWithGaps: number }): void {
     if (this.disposed) return;
     this.stopThinkingFlush();
     this.persistThinkingData();
@@ -323,9 +323,14 @@ recordAgentComplete(agentName: string, params: {
       reasoning_tokens: this.totalReasoningTokens,
       total_tokens: this.totalPromptTokens + this.totalCompletionTokens,
     };
-    pipelineRepo.markRunCompleted(this.runId, 'complete', usage);
+    const withGaps = stats.batchesWithGaps > 0 || stats.totalCases === 0;
+    const status = withGaps ? 'COMPLETED_WITH_GAPS' : 'COMPLETED';
+    pipelineRepo.markRunCompleted(this.runId, 'complete', usage, withGaps);
     this.emit('pipeline:complete', {
-      summary: `Generated ${stats.totalCases} test cases across ${stats.totalBatches} batches`,
+      status,
+      summary: withGaps
+        ? `Completed with gaps: ${stats.totalCases} exportable cases, ${stats.rejectedCount} rejected, ${stats.missingCount} missing conditions`
+        : `Generated ${stats.totalCases} test cases across ${stats.totalBatches} batches`,
       stats: { ...stats, totalTokens: usage.total_tokens, totalLatencyMs: this.totalLatencyMs },
     });
   }

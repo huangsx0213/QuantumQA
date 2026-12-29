@@ -20,14 +20,14 @@ import {
 import { requirementRepo } from '../requirements/repository.ts';
 import { buildRequirementIndexFromRequirements } from '../requirements/index-generator.ts';
 import { groupRequirementsByEpic, selectedRequirementAndFlowIds } from './helpers.ts';
-import { deduplicateTestCases } from './helpers.ts';
+import { summarizeQualityOutputs } from 'shared/recording/test-gen-results.ts';
 import { buildBlueprintsFromFlowStories } from './business-flow-blueprint.ts';
 import { checkpointer } from './graph/checkpointer.ts';
 import { buildTestGenGraph } from './graph/graph.ts';
 import { CHECKPOINT_BY_PHASE } from './graph/state.ts';
 import { buildAnalystInput } from './analyst-input-builder.ts';
 import { CoverageIndex } from './coverage-index.ts';
-import type { GlobalEpicEntry } from './graph/state.ts';
+import type { GlobalEpicEntry, TestGenState } from './graph/state.ts';
 import { db } from '../../shared/db/client.ts';
 import {
   ConflictError,
@@ -617,20 +617,10 @@ export class Orchestrator {
         return;
       }
 
-      // 完成：totalCases 使用原始计数（与保存行为一致），去重仅作度量告警
       if (!ctx.isAborted()) {
-        // D3: 全局覆盖矩阵后处理（纯 TS 计算，不调用 LLM）
-        const allBatchResults = allResults;
-        const globalSummary = {
-          totalConditions: allBatchResults.reduce((sum, r) => sum + (r.lastState?.testConditions?.length ?? 0), 0),
-          totalCases: allBatchResults.reduce((sum, r) => sum + (r.lastState?.finalTestCases?.length ?? r.cases?.length ?? 0), 0),
-          batchCount: epics.length,
-        };
-        ctx.sendEvent('pipeline:global-coverage', globalSummary);
-        log.info(`Global coverage: ${globalSummary.totalConditions} conditions, ${globalSummary.totalCases} cases across ${globalSummary.batchCount} batches`);
-
-        const { totalCases, removedCount } = this.finishRun(ctx, allResults, epics.length);
-        log.success(`All batches done ── ${totalCases} final cases${removedCount > 0 ? ` (${removedCount} suspected duplicates — prevent at generation, not here)` : ''}`);
+        const totalConditions = allResults.reduce((sum, r) => sum + (r.lastState?.testConditions?.length ?? 0), 0);
+        const { totalCases, duplicateCount } = this.finishRun(runId, ctx, totalSubBatches, totalConditions);
+        log.success(`All batches done ── ${totalCases} exportable cases (${duplicateCount} duplicates)`);
         logFailureSummary();
       }
     } catch (err: any) {
@@ -688,12 +678,9 @@ export class Orchestrator {
         if (editedData.analysis) stateKeys.requirementAnalysis = editedData.analysis;
       } else if (cpNum === 2) {
         if (editedData.cases) stateKeys.draftTestCases = editedData.cases;
-      } else if (cpNum === 3) {
-        if (editedData.cases) stateKeys.finalTestCases = editedData.cases;
-        if (editedData.matrix) stateKeys.coverageMatrix = editedData.matrix;
       }
       if (Object.keys(stateKeys).length > 0) {
-        pipelineRepo.updateAgentLogOutput(runId, agentName, stateKeys);
+        pipelineRepo.updateAgentLogOutput(runId, agentName, stateKeys, row.current_batch);
       }
     }
 
@@ -727,6 +714,7 @@ export class Orchestrator {
         return;
       }
 
+      this.syncFinalQualityOutput(runId, row.current_batch, outcome.result.lastState);
       // Update state for the newly completed resumed batch (P1.8)
       try {
         const { coverage } = this.readRunStateCoverage(runId);
@@ -740,19 +728,16 @@ export class Orchestrator {
       }
 
       // 继续剩余批次
-      const allResults: BatchResult[] = [outcome.result];
       const totalBatches = row.total_batches || 0;
       const currentBatch = row.current_batch || 0;
       if (currentBatch < totalBatches) {
         const remaining = await this.continueRemainingBatches(runId, row.project_id, config, ctx);
         if (remaining.interrupted) { keepSse = true; return; }
-        allResults.push(...remaining.allResults);
       }
 
       if (ctx.isAborted()) return;
 
-      // totalCases 使用原始计数（与保存行为一致），去重仅作度量告警
-      this.finishRun(ctx, allResults, totalBatches || 1);
+      this.finishRun(runId, ctx, totalBatches || 1);
     } catch (err: any) {
       if (err instanceof RunCancelledError) return;
       if (ctx) {
@@ -932,20 +917,18 @@ export class Orchestrator {
         Log.for('orchestrator').warn(`Failed to update serialized coverage state after retry: ${err.message}`);
       }
 
-      // 继续剩余批次
-      const allResults: BatchResult[] = [outcome.result];
       const totalBatches = row.total_batches || recoveredTotalBatches || 0;
       const currentBatch = row.current_batch || recoveredBatchNumber || 0;
+      this.syncFinalQualityOutput(runId, currentBatch, outcome.result.lastState);
+      // 继续剩余批次
       if (currentBatch < totalBatches) {
         const remaining = await this.continueRemainingBatches(runId, row.project_id, config, ctx);
         if (remaining.interrupted) { keepSse = true; return; }
-        allResults.push(...remaining.allResults);
       }
 
       if (ctx.isAborted()) return;
 
-      // totalCases 使用原始计数（与保存行为一致），去重仅作度量告警
-      this.finishRun(ctx, allResults, totalBatches || 1);
+      this.finishRun(runId, ctx, totalBatches || 1);
     } catch (err: any) {
       if (err instanceof RunCancelledError) return;
       if (ctx) {
@@ -1177,7 +1160,7 @@ export class Orchestrator {
             payload: updatedPayload,
           });
         }
-        if (agentName) pipelineRepo.updateAgentLogOutput(runId, agentName, stateKeys);
+        if (agentName) pipelineRepo.updateAgentLogOutput(runId, agentName, stateKeys, currentRow.current_batch);
       } catch (err) {
         Log.for('orchestrator').error(`Failed to refresh checkpoint state after edit for ${runId}: ${err}`);
       }
@@ -1347,6 +1330,7 @@ export class Orchestrator {
             return { interrupted: true, keepSse: true };
           }
 
+          this.syncFinalQualityOutput(params.runId, batchCounter, outcome.result.lastState);
           // 累积本批次已生成的 conditions 摘要
           const batchConditions: any[] = outcome.result.lastState?.testConditions ?? [];
           for (const tc of batchConditions) {
@@ -1442,18 +1426,29 @@ export class Orchestrator {
     });
   }
 
-  private finishRun(ctx: RunContext, allResults: BatchResult[], totalBatches: number): { totalCases: number; removedCount: number } {
-    const allRawCases = allResults.flatMap((r: any) => r.lastState?.finalTestCases || r.cases || []);
-    const { removedCount } = deduplicateTestCases(allRawCases);
-    if (removedCount > 0) {
+  private syncFinalQualityOutput(runId: string, batch: number, state: Partial<TestGenState>): void {
+    pipelineRepo.updateAgentLogOutput(runId, 'quality_manager', {
+      finalTestCases: state.finalTestCases ?? [],
+      coverageMatrix: state.coverageMatrix,
+      qualityGaps: state.qualityGaps,
+    }, batch);
+  }
+
+  private finishRun(runId: string, ctx: Pick<RunContext, 'scope' | 'sendEvent'>, totalBatches: number, totalConditions?: number) {
+    const outputs = pipelineRepo.getLatestQualityOutputs(runId);
+    const { stats } = summarizeQualityOutputs(outputs, totalBatches);
+    if (totalConditions !== undefined) {
+      ctx.sendEvent('pipeline:global-coverage', { totalConditions, totalCases: stats.totalCases, batchCount: totalBatches });
+    }
+    if (stats.duplicateCount > 0) {
       ctx.sendEvent('pipeline:dedup', {
-        removed: removedCount,
-        remaining: allRawCases.length - removedCount,
-        total: allRawCases.length,
+        removed: stats.duplicateCount,
+        remaining: stats.totalCases,
+        total: stats.totalCases + stats.duplicateCount,
       });
     }
-    ctx.scope.markComplete({ totalCases: allRawCases.length, totalBatches });
-    return { totalCases: allRawCases.length, removedCount };
+    ctx.scope.markComplete({ ...stats, totalBatches });
+    return stats;
   }
 
   /**

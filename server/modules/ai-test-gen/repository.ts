@@ -3,6 +3,7 @@ import { randomId } from '../../shared/utils/index.ts';
 import { decryptApiKey } from '../../shared/crypto.ts';
 import { ConflictError, NotFoundError } from '../../shared/http/errors.ts';
 import type Database from 'better-sqlite3';
+import { summarizeQualityOutputs, type QualityOutput } from 'shared/recording/test-gen-results.ts';
 import {
   MAX_HTML_PAGES,
   type HtmlKnowledgeReference,
@@ -121,7 +122,7 @@ export class TestGenRepository {
   getRunInfo(runId: string): any {
     const row = this.database.prepare('SELECT * FROM test_gen_runs WHERE id = ?').get(runId) as any;
     if (!row) return null;
-    return this.mapSafeRun({
+    const result = this.mapSafeRun({
       id: row.id,
       status: row.status,
       phase: row.phase,
@@ -136,6 +137,10 @@ export class TestGenRepository {
       model_name: row.model_name,
       prompt_version: row.prompt_version,
     });
+    if (row.status === 'COMPLETED' || row.status === 'COMPLETED_WITH_GAPS') {
+      result.quality_summary = summarizeQualityOutputs(this.getLatestQualityOutputs(runId), row.total_batches).stats;
+    }
+    return result;
   }
 
   updateBatchCount(runId: string, totalBatches: number): void {
@@ -196,9 +201,9 @@ export class TestGenRepository {
     return row;
   }
 
-  markRunCompleted(runId: string, phase: string, usage: unknown): void {
-    this.database.prepare(`UPDATE test_gen_runs SET status = 'COMPLETED', phase = ?, token_usage = ?, updated_at = datetime('now') || 'Z' WHERE id = ?`)
-      .run(phase, JSON.stringify(usage), runId);
+  markRunCompleted(runId: string, phase: string, usage: unknown, withGaps = false): void {
+    this.database.prepare(`UPDATE test_gen_runs SET status = ?, phase = ?, token_usage = ?, updated_at = datetime('now') || 'Z' WHERE id = ?`)
+      .run(withGaps ? 'COMPLETED_WITH_GAPS' : 'COMPLETED', phase, JSON.stringify(usage), runId);
   }
 
   setRunRunning(runId: string): void {
@@ -257,7 +262,7 @@ export class TestGenRepository {
     const result = this.database.prepare(`
       SELECT SUM(CAST(COALESCE(json_extract(token_usage, '$.total_tokens'), '0') AS INTEGER)) as total
       FROM test_gen_runs
-      WHERE project_id = ? AND created_at >= ? AND status IN ('COMPLETED', 'RUNNING')
+      WHERE project_id = ? AND created_at >= ? AND status IN ('COMPLETED', 'COMPLETED_WITH_GAPS', 'RUNNING')
     `).get(projectId, monthStart.toISOString()) as any;
     return result?.total ?? 0;
   }
@@ -359,15 +364,31 @@ getAccumulatedTokenUsage(runId: string): { prompt_tokens: number; completion_tok
     };
   }
 
-  updateAgentLogOutput(runId: string, agentName: string, outputData: Record<string, unknown>): void {
+  updateAgentLogOutput(runId: string, agentName: string, outputData: Record<string, unknown>, batch: number): void {
     const log = this.database.prepare(
-      'SELECT id, output_data FROM test_gen_agent_logs WHERE run_id = ? AND agent_name = ? AND status = \'COMPLETED\' ORDER BY batch DESC LIMIT 1'
-    ).get(runId, agentName) as any;
-    if (log) {
+      `SELECT id, output_data, status FROM test_gen_agent_logs
+       WHERE run_id = ? AND agent_name = ? AND batch = ?
+       ORDER BY created_at DESC, rowid DESC LIMIT 1`
+    ).get(runId, agentName, batch) as { id: string; output_data: string | null; status: string } | undefined;
+    if (log?.status === 'COMPLETED') {
       const existing = log.output_data ? JSON.parse(log.output_data) : {};
       const merged = { ...existing, ...outputData };
       this.database.prepare('UPDATE test_gen_agent_logs SET output_data = ? WHERE id = ?').run(JSON.stringify(merged), log.id);
     }
+  }
+
+  getLatestQualityOutputs(runId: string): QualityOutput[] {
+    const rows = this.database.prepare(`
+      WITH attempts AS (
+        SELECT batch, status, output_data,
+               ROW_NUMBER() OVER (PARTITION BY batch ORDER BY created_at DESC, rowid DESC) AS attempt_rank
+        FROM test_gen_agent_logs WHERE run_id = ? AND agent_name = 'quality_manager'
+      )
+      SELECT output_data FROM attempts
+      WHERE attempt_rank = 1 AND status = 'COMPLETED' AND output_data IS NOT NULL
+      ORDER BY batch
+    `).all(runId) as { output_data: string }[];
+    return rows.map((row) => JSON.parse(row.output_data));
   }
 
   saveAgentLog(snapshot: {

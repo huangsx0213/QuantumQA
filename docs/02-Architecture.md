@@ -114,7 +114,6 @@ e2e_test/
 │   │   └── seed_data.json    # Demo project data
 │   ├── modules/              # Domain modules (feature-based)
 │   │   ├── agent/            # Agent lifecycle, registry, dispatch, bundler
-│   │   ├── ai-driven-recorder/ # AI-driven recording (Stagehand, WS relay, Refiner)
 │   │   ├── ai-test-gen/      # AI Test Gen (LangGraph, Requirement Graph, Checkpoints)
 │   │   ├── bodies/           # Body template CRUD
 │   │   ├── common/           # Cross-module mappers (normalizeStep, deserializeStep)
@@ -588,12 +587,8 @@ The AI test generation pipeline uses a `LangGraph` StateGraph to orchestrate a 3
 - **Two-Mode Structured Output**: Tool-use emit calls (`emit_*`, Mode A) or a single JSON block (Mode B), with ReAct reasoning, strict schema-constrained extraction, and emit-repair fallbacks to maximize LLM reliability.
 - **Checkpoint System**: Serializes the `LangGraph` state to allow resuming interrupted or failed runs seamlessly.
 
-### AI-Driven Recording Engine
-An advanced recording session translating NL Test Cases to executable draft suites.
-- Integrates with **Stagehand** for AI-driven `act()`, `observe()`, and `extract()` actions in a browser.
-- Utilizes a synchronized dual-workflow: Playwright's `InjectedScript` captures UI events while network interception records API assets.
-- Remote recording is managed via WebSocket relay (`AI_RECORDER_START/STOP` events) between the server and the agent.
-- A purely functional **Refiner** pipeline handles step consolidation, parameterization, secret redaction, and mapping to the POM.
+### Recording and structured generation
+Interactive manual recording captures UI actions and API traffic through Playwright. AI-driven recording has been removed. Structured Test Gen is a proposed replacement for producing executable suites; see `docs/07-structured-test-gen-requirements-and-design.md` for its pending design.
 
 ---
 
@@ -856,4 +851,3 @@ Key environment variables:
 2. **Decouple WebSocket service** — introduce an event bus or mediator pattern to reduce direct module imports in `websocketService.ts`
 3. **Lazy-initialize database** — defer `db` creation until first use rather than at module import time
 4. **Add down migrations** — for safer schema rollback in production environments
-5. **Stagehand Stability** — As Stagehand v3 requires exact provider configurations, handle API limitations dynamically based on provider capabilities.

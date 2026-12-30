@@ -3,7 +3,7 @@
 QuantumQA is a unified, low-code **AI-driven E2E testing platform** for deterministic UI and API automation. This guide covers everything you need to author, execute, and manage tests — from requirements management and AI test generation to recording, execution, and reporting.
 
 > This manual is compiled against the **latest codebase** (Platform v2 / Agent 1.1+) and merges the v2 rewrite with the detailed reference content of the original guide.
-> Scope: AI-assisted E2E testing platform — requirements management, AI test generation, NL test cases, AI recording, test authoring, execution, and reporting.
+> Scope: AI-assisted E2E testing platform — requirements management, AI test generation, NL test cases, interactive recording, test authoring, execution, and reporting.
 
 ---
 
@@ -17,7 +17,6 @@ QuantumQA is a unified, low-code **AI-driven E2E testing platform** for determin
 6. [Requirements Management](#6-requirements-management)
 7. [AI Test Generation](#7-ai-test-generation)
 8. [NL Test Cases](#8-nl-test-cases)
-9. [AI Recorder](#9-ai-recorder)
 10. [Test Designer (TestBuilder)](#10-test-designer-testbuilder)
 11. [Step Actions Reference](#11-step-actions-reference)
 12. [Assertions & Extractors](#12-assertions--extractors)
@@ -40,7 +39,7 @@ QuantumQA is a unified, low-code **AI-driven E2E testing platform** for determin
 QuantumQA closes the loop from **requirements → test design → recording → execution → reports** in a single web workspace:
 
 - **AI Test Generation** — a multi-LLM-agent pipeline (Analyst / Designer / Quality Manager) converts Epics, Stories, and Acceptance Criteria into **Test Conditions** and **NL Test Cases**, with human-in-the-loop review **checkpoints**.
-- **AI Recording** — an equipped agent executes NL test cases in a real browser and records every step into a draft suite.
+- **Interactive Recording** — capture manual browser interactions and API traffic for test authoring.
 - **Deterministic execution engine** — Playwright UI steps + API steps in one runner. No LLM in the execution path, so results are reproducible.
 - **Remote Agents** — distribution of execution and recording to any machine over WebSocket, with live streamed logs.
 - **Storage** — a single local SQLite file (`database.sqlite`), zero infrastructure.
@@ -126,7 +125,6 @@ The left sidebar groups features (collapsible):
 | | Dynamic Variables | Project-level dynamic variable expressions |
 | **Infrastructure** | Requirements | Requirements management (Epic / Story / AC) |
 | | NL Test Cases | AI-generated natural-language test case library |
-| | AI Recorder | AI scripted browser recording from NL cases |
 | | AI Test Gen | AI test generation pipeline (multi-agent orchestra) |
 | | Remote Agents | Manage remote execution nodes |
 | **API Assets** | Endpoints | API endpoints with per-environment base URLs |
@@ -171,17 +169,17 @@ Settings contains **4 tabs**.
 
 ## 5. AI Provider Configuration
 
-AI features (AI Test Gen, AI Recorder) depend on **AI Providers** (Settings → AI Provider tab).
+AI Test Gen depends on **AI Providers** (Settings → AI Provider tab).
 
 ### 5.1 Supported Provider Types
 
-| Type | Description | AI Test Gen | AI Recorder |
-| :--- | :--- | :--- | :--- |
-| `azure-openai` | Azure OpenAI — certified | ✅ | ✅ |
-| `openai-compatible` | Any OpenAI-compatible endpoint (Ollama, vLLM, …) | ✅ | — (unverified) |
-| `openai-responses` | OpenAI Responses API | ✅ | — (unverified) |
+| Type | Description | AI Test Gen |
+| :--- | :--- | :--- |
+| `azure-openai` | Azure OpenAI | ✅ |
+| `openai-compatible` | Any OpenAI-compatible endpoint (Ollama, vLLM, …) | ✅ |
+| `openai-responses` | OpenAI Responses API | ✅ |
 
-> AI Recorder can only be triggered with a certified provider (`azure-openai`). Anthropic / Google are not configurable in Settings.
+> Anthropic / Google are not configurable in Settings.
 
 ### 5.2 Configuration Steps
 
@@ -385,39 +383,10 @@ All generated cases live here:
 - Actions per case:
   - **View**: preconditions, step sequence (action → expected), postconditions, test data, tags, source links (Requirement / Condition / Technique).
   - **Edit**: title, pre/postconditions, steps, test data, priority/category/tags inline.
-  - **Approve**: mark as approved (required before turning it over to AI recording).
-  - **Record with AI** (AI Record): hand the case to the AI Recorder to execute & record.
+  - **Approve**: mark the case as approved for business reference.
   - **Delete**.
 
-> Recommended lifecycle: **AI Test Gen → (Save) → NL Cases → review → Approve → AI Record → draft suite → finalize in Test Designer → execute**.
-
----
-
-## 9. AI Recorder
-
-Entry points: **Record with AI** in NL Test Cases, or sidebar **Infrastructure → AI Recorder**.
-
-Tabs: **New / Runtime / History**.
-
-### 9.1 New
-
-- Select the NL case — its steps render as script: **Preconditions → Steps → Test Data → Postconditions → Tags**.
-- Select an **AI Provider** (only `azure-openai` is certified; other provider types are unverified and cannot trigger AI recording).
-- Run settings: **Max Retries / Step** and **Timeout**.
-- Click **Start** — the platform hands each step to the LLM, driving a real browser step-by-step (element targeting, network capturing) and records everything.
-
-### 9.2 Runtime
-
-- Step-by-step realtime streaming: `step started → completed / failed`.
-- Connection status (Connected / Disconnected), and **Abort** available.
-- **Takeover**: take manual control mid-run; already-recorded steps are kept and the rest is finished manually.
-- Under the hood, the server spawns a **Stagehand-powered** session on an available remote agent; the AI performs `act()` / `observe()` operations to execute the test steps against the target application.
-- Upon completion (or takeover), the raw recorded events pass through a purely functional **Refiner Pipeline**. The Refiner automatically performs parameterization, secret redaction, step consolidation, and maps UI targets to the Object Repository (Page Object Model).
-- Finally, a **draft suite + draft case** is produced (suite id `ai-draft-suite`, case id `ai-draft-case`, suite name `[AI Draft] <Title>`); **View Draft Suite in Test Builder** jumps to the Test Designer to finalize.
-
-### 9.3 History
-
-Shows past runs (id, status, created time) with refresh/delete.
+> Recommended lifecycle: **AI Test Gen → Save → NL Cases → review → Approve**. Author executable cases in Test Designer, optionally using interactive recording. [Structured generation](07-structured-test-gen-requirements-and-design.md) is a proposed replacement for the removed AI-driven recording capability and is not yet implemented.
 
 ---
 
@@ -468,7 +437,7 @@ Footer quick add: **Add Web Step / Add API Step / Add Module**.
 
 ### 10.4 Interactive Manual Recording Modal
 
-*(Note: For fully automated AI recording from NL cases, see [§9 AI Recorder](#9-ai-recorder). This section covers traditional manual interactive recording.)*
+This section covers manual interactive recording.
 
 From a case header:
 
@@ -1046,7 +1015,7 @@ Watch it appear in Remote Agents (green badge).
 
 ### 21.5 Choosing a Target
 
-Any execution selects the execution target; the local server is the default for **tests**, but **AI recording requires a remote agent** (local-server recording is not supported).
+Any execution selects the execution target; the local server is the default for tests.
 
 ---
 

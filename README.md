@@ -17,9 +17,10 @@ QuantumQA is a unified, low-code **E2E Testing Matrix** designed for high-fideli
 
 - **Unified Logic**: Seamlessly mix Playwright-driven UI steps and fetch-driven API steps in a single test case.
 - **Deterministic Engine**: Built on a robust Node.js backend to ensure zero "hallucinations" and maximum execution stability.
-- **Intelligent Recording**: 
+- **Interactive Recording**:
     - **UI Recorder**: Uses Playwright's official selector engine (same as `codegen`) to generate resilient selectors; CSS fallback for edge cases.
     - **API Recorder**: Traffic sniffer automatically maps network requests to environment-aware endpoints.
+- **AI Test Gen**: Generates natural-language business cases; proposed structured generation is described in [the design](docs/07-structured-test-gen-requirements-and-design.md). AI-driven recording has been removed.
 - **Layered Variable System**: Advanced scoping (Case, Suite, Scenario, Environment) with dynamic generators and transformation pipes.
 - **Resilient POM**: A centralized Element Repository that decouples test steps from brittle UI selectors.
 - **Real-time Feedback**: Execution logs are streamed directly to the console via Server-Sent Events (SSE).

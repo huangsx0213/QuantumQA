@@ -10,7 +10,7 @@
     "dev": "tsx watch server/index.ts",
     "start": "node dist/server.js",
     "build:agent": "esbuild agent/index.ts --bundle --platform=node --target=node20 --outfile=dist/agent.bundle.js --format=esm --external:playwright --external:playwright-core --banner:js=\"import { createRequire as __q_cr } from 'module'; import { fileURLToPath as __q_fup } from 'url'; import { dirname as __q_dn } from 'path'; const require = __q_cr(import.meta.url); const __filename = __q_fup(import.meta.url); const __dirname = __q_dn(__filename);\"",
-    "build": "vite build && npm run build:agent && esbuild server/index.ts --bundle --platform=node --target=node20 --outfile=dist/server.js --format=esm --external:better-sqlite3 --external:express --external:cors --external:vite --external:playwright --external:playwright-core --external:@browserbasehq/stagehand --external:dotenv --banner:js=\"import { createRequire as __q_cr } from 'module'; import { fileURLToPath as __q_fup } from 'url'; import { dirname as __q_dn } from 'path'; const require = __q_cr(import.meta.url); const __filename = __q_fup(import.meta.url); const __dirname = __q_dn(__filename);\"",
+    "build": "vite build && npm run build:agent && esbuild server/index.ts --bundle --platform=node --target=node20 --outfile=dist/server.js --format=esm --external:better-sqlite3 --external:express --external:cors --external:vite --external:playwright --external:playwright-core --external:dotenv --banner:js=\"import { createRequire as __q_cr } from 'module'; import { fileURLToPath as __q_fup } from 'url'; import { dirname as __q_dn } from 'path'; const require = __q_cr(import.meta.url); const __filename = __q_fup(import.meta.url); const __dirname = __q_dn(__filename);\"",
     "start-agent": "tsx agent/index.ts",
     "test": "vitest run",
     "seed": "tsx server/seed.ts",
@@ -21,7 +21,6 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@browserbasehq/stagehand": "^3.5.0",
     "@langchain/langgraph": "^1.3.0",
     "@langchain/langgraph-checkpoint-sqlite": "^1.0.1",
     "@tanstack/react-query": "^5.100.6",

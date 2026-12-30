@@ -14,8 +14,7 @@ export type AppTab =
   | 'AGENTS'
   | 'REQUIREMENTS'
   | 'NL_CASES'
-  | 'AI_TEST_GEN'
-  | 'AI_DRIVEN_RECORDER';
+  | 'AI_TEST_GEN';
 
 export interface ExecutionState {
   suiteId: string;

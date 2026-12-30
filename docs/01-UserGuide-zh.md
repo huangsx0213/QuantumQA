@@ -2,6 +2,8 @@
 
 QuantumQA 是一个统一的低代码 E2E 测试平台，专为实现确定性 UI 和 API 自动化而设计。本指南涵盖测试编写、执行和管理的全部内容。
 
+NL 用例可作为业务参考；AI 驱动录制已移除。手动交互录制继续可用，[结构化生成](07-structured-test-gen-requirements-and-design.md)是尚待实施的替代方案。
+
 ---
 
 ## 1. 快速开始

@@ -41,7 +41,6 @@ function AppShell() {
     REQUIREMENTS: queryKeys.requirements,
     NL_CASES: ['nl-cases'],
     AI_TEST_GEN: [],
-    AI_DRIVEN_RECORDER: [],
   };
 
   const handleTabChange = useCallback(

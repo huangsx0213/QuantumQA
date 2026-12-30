@@ -30,8 +30,7 @@ function normalizeStep(s: unknown): NlTestCaseStep {
     sequence: (obj.sequence as number) ?? (obj.stepNumber as number) ?? 0,
     action: asText(obj.action),
     expected: asText(obj.expected),
-    // 统一测试标准（docs/08）：结构化意图必须随 NL 用例落库，
-    // 否则 AI 录制器无 intent 可消费，编译回退旧推断链路。
+    // 保留现有生成器和历史用例的结构化意图，避免读写时丢失数据。
     ...(obj.intent && typeof obj.intent === 'object' ? { intent: obj.intent as NlTestCaseStep['intent'] } : {}),
   };
 }

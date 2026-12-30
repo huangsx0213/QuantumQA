@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useCallback } from 'react';
-import { Search, ChevronRight, RefreshCw, Trash2, CheckSquare, Edit3, Save, X, Loader2, AlertCircle, Wand2 } from 'lucide-react';
+import { Search, ChevronRight, RefreshCw, Trash2, CheckSquare, Edit3, Save, X, Loader2, AlertCircle } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNlCases } from '../../shared/hooks/useQueryHooks';
 import { queryKeys } from '../../shared/hooks/queryKeys';
@@ -7,8 +7,6 @@ import { api } from '../../shared/services/api';
 
 interface NlCasesPageProps {
   currentProjectId: string | null;
-  /** 跳转到 AI Recorder 并预选该 NlCase */
-  onRecordWithAI?: (nlCaseId: string) => void;
 }
 
 const statusColors: Record<string, string> = {
@@ -40,7 +38,7 @@ function formatTechnique(value: string | undefined): string {
   return TECHNIQUE_LABELS[value.toLowerCase().trim()] || value;
 }
 
-export function NlCasesPage({ currentProjectId, onRecordWithAI }: NlCasesPageProps) {
+export function NlCasesPage({ currentProjectId }: NlCasesPageProps) {
   const { data: cases = [], isLoading } = useNlCases(currentProjectId || '');
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
@@ -322,15 +320,6 @@ export function NlCasesPage({ currentProjectId, onRecordWithAI }: NlCasesPagePro
                           title="Approve"
                         >
                           {processingIds.has(c.id) ? <Loader2 size={13} className="animate-spin text-blue-600" /> : <CheckSquare size={13} className="text-blue-600" />}
-                        </button>
-                      )}
-                      {c.status === 'APPROVED' && !c.generatedSuiteId && onRecordWithAI && (
-                        <button
-                          onClick={() => onRecordWithAI(c.id)}
-                          className="p-1 hover:bg-purple-100 rounded transition-colors"
-                          title="Record with AI"
-                        >
-                          <Wand2 size={13} className="text-purple-600" />
                         </button>
                       )}
                       <button

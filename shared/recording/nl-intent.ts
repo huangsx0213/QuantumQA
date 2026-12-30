@@ -2,7 +2,7 @@
  * 统一测试标准 · 词表与映射表（docs/08）
  *
  * 四层共享的"普通话"：AI Test Gen 按词表生成 NlStepIntent，
- * Recorder 按映射表消费，落盘到 Test Design 执行关键字。
+ * 映射表保留供现有 NL 生成契约及历史数据兼容使用。
  *
  * 一致性铁律：词表常量、VERB_TO_EXECUTION 映射表、执行引擎 switch
  * 三处以单测锁死（shared/recording/__tests__/nl-intent.test.ts）；
@@ -263,7 +263,7 @@ export interface IntentContractIssue {
 
 /**
  * 生成端可出牌的步骤契约校验：动作类型由 action 首词解析（parseActionVerb），
- * 与 intent 的 data/expectation 交叉校验。designer 与 recorder 两端复用同一实现，门规永不漂移。
+ * 与 intent 的 data/expectation 交叉校验，供现有 NL 生成器使用。
  * 返回违规消息列表；空数组即合法。
  */
 export function validateStepContract(action: string, intent: NlStepIntent | undefined): string[] {

@@ -77,9 +77,9 @@ function stripOptionOverrides(extra?: Partial<ChatOptions>): Partial<ChatOptions
   return rest;
 }
 
-/** Phase 1 (ReAct) temperature — exported so ARCHITECTURE.md can bind to it. */
+/** Phase 1 (ReAct) temperature. */
 export const PHASE1_TEMPERATURE = 0.5;
-/** Phase 2 (extraction) temperature — exported so ARCHITECTURE.md can bind to it. */
+/** Phase 2 (extraction) temperature. */
 export const PHASE2_TEMPERATURE = 0;
 
 /**

@@ -1,5 +1,7 @@
 # QuantumQA Core Technical Implementation Details
 
+This document describes interactive manual API recording. AI-driven recording has been removed; structured test generation is a proposed replacement described in [the design](07-structured-test-gen-requirements-and-design.md).
+
 # 🌐 API Recording Engine Best Practices (Implemented)
 
 Target scenario: **Automatically orchestrating pure API test assets and link chains via UI roaming**.

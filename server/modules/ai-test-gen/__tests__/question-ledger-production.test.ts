@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AIProvider, ChatMessage, StreamChunk } from '../infra/provider.ts';
 import { makeQualityNode } from '../graph/nodes/quality.ts';
 import { buildQualitySkills } from '../graph/skills/skills.ts';
-import { upsertQuestion } from '../graph/skills/question-ledger.ts';
+import { transitionQuestion, upsertQuestion } from '../graph/skills/question-ledger.ts';
 import type { ToolCallRecord } from '../graph/nodes/types.ts';
 import type { QuestionLedgerEntry } from '../graph/state.ts';
 import { emitReviewSkill } from '../graph/skills/emit-review-skill.ts';
@@ -119,6 +119,25 @@ describe('question lifecycle production call-chain (Comment 2)', () => {
     });
     expect(second).toHaveLength(1);
     expect(second[0].updatedAt).toBe(first[0].updatedAt); // no side effect
+  });
+
+  it('serialized answered ledger survives replay of unchanged quality question', async () => {
+    const openLedger = upsertQuestion([], {
+      questionId: 'Q-1', contentHash: 'hash-a', status: 'open', askedBy: 'quality', resumeId: 'run-1',
+    }) as QuestionLedgerEntry[];
+    const answeredLedger = transitionQuestion(openLedger, 'Q-1', 'run-1', 'answered');
+    const restoredLedger = JSON.parse(JSON.stringify(answeredLedger)) as QuestionLedgerEntry[];
+    const provider = makeMockProvider([emitReviewRecord([{
+      questionId: 'Q-1', contentHash: 'hash-a', title: 'Q1', content: 'same question',
+    }])]);
+    const node = makeQualityNode({ provider, observer: makeObserver(), skills: [emitReviewSkill] });
+
+    const result = await node(makeState({ questionLedger: restoredLedger }));
+
+    expect(result.questionLedger).toHaveLength(1);
+    expect(result.questionLedger[0].status).toBe('answered');
+    expect(result.questionLedger[0].contentHash).toBe('hash-a');
+    expect(result.questionLedger[0].reopenCount).toBe(0);
   });
 
   it('contentHash change → reopen to open, reopenCount + 1 (≤ MAX_REOPEN_COUNT)', async () => {

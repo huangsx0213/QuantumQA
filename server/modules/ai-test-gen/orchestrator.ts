@@ -25,6 +25,8 @@ import { buildBlueprintsFromFlowStories } from './business-flow-blueprint.ts';
 import { checkpointer } from './graph/checkpointer.ts';
 import { buildTestGenGraph } from './graph/graph.ts';
 import { CHECKPOINT_BY_PHASE } from './graph/state.ts';
+import type { QuestionLedgerEntry } from './graph/state.ts';
+import { mergeQuestionLedgers } from './graph/skills/question-ledger.ts';
 import { buildAnalystInput } from './analyst-input-builder.ts';
 import { CoverageIndex } from './coverage-index.ts';
 import type { GlobalEpicEntry, TestGenState } from './graph/state.ts';
@@ -149,6 +151,7 @@ interface BatchLoopParams {
   globalStats: { totalRequirements: number; totalEpics: number; totalFlows: number };
   globalEpicIndex: GlobalEpicEntry[];
   accumulatedCoverage: CoverageIndex;
+  questionLedger: QuestionLedgerEntry[];
   startFrom: number;
   totalSubBatches: number;
   htmlKnowledgeReference?: HtmlKnowledgeReference;
@@ -249,9 +252,14 @@ export function loadRunRequirementSource(
     );
   }
   const requirements = requirementRepo.listByProject(projectId);
+  const ownedRequirementIds = new Set(requirements.map((r) => r.id));
+  // 仅保留属于当前项目的 requirementId，过滤掉跨项目/外来 ID，防止把他项目条目误当已拥有。
+  const filteredRequirementIds = (config.requirementIds ?? []).filter((id: string) =>
+    ownedRequirementIds.has(id),
+  );
   return {
     requirements,
-    requirementIds: [...(config.requirementIds ?? [])],
+    requirementIds: [...filteredRequirementIds],
     flowIds: [...(config.flowIds ?? [])],
     allIndex: buildRequirementIndexFromRequirements(requirements),
   };
@@ -619,6 +627,7 @@ export class Orchestrator {
         globalStats,
         globalEpicIndex,
         accumulatedCoverage,
+        questionLedger: [],
         startFrom: 0,
         totalSubBatches,
         htmlKnowledgeReference: ctx.htmlKnowledge?.reference,
@@ -1100,6 +1109,7 @@ export class Orchestrator {
           config.mode || 'auto', flowIds,
           'mixed', failedStoryIds, flowReferencedComponentContext,
           htmlKnowledge?.reference,
+          this.loadQuestionLedgerFromLogs(runId, currentBatch),
         ),
         globalStats,
         globalEpicIndex,
@@ -1232,6 +1242,7 @@ export class Orchestrator {
       totalFlows: allFlowStories.length,
     };
     const globalEpicIndex = buildGlobalEpicIndex(epics, rootGroups, requirements, allFlowStories);
+    const questionLedger = this.loadQuestionLedgerFromLogs(runId, startFrom + 1);
 
     const allResults: BatchResult[] = [];
     // L2 累积：从已完成的 agent logs 加载，避免 resume 后跨批次防重复失效
@@ -1277,6 +1288,7 @@ export class Orchestrator {
       globalStats,
       globalEpicIndex,
       accumulatedCoverage,
+      questionLedger,
       startFrom,
       totalSubBatches,
       htmlKnowledgeReference: ctx.htmlKnowledge?.reference,
@@ -1332,6 +1344,7 @@ export class Orchestrator {
                 combinedStoryIds,
                 params.flowReferencedComponentContext,
                 params.htmlKnowledgeReference,
+                params.questionLedger,
               ),
               globalStats: params.globalStats,
               globalEpicIndex: params.globalEpicIndex,
@@ -1349,6 +1362,7 @@ export class Orchestrator {
           }
 
           this.syncFinalQualityOutput(params.runId, batchCounter, outcome.result.lastState);
+          params.questionLedger = outcome.result.lastState?.questionLedger ?? params.questionLedger;
           // 累积本批次已生成的 conditions 摘要
           const batchConditions: any[] = outcome.result.lastState?.testConditions ?? [];
           for (const tc of batchConditions) {
@@ -1384,9 +1398,10 @@ export class Orchestrator {
    * 从已完成的 analyst / quality agent logs 中合并累积覆盖（跨批次、跨运行去重）。
    *
    * 纵深防御（设计 §7.2 S2）：即使日志/持久化 state 已被旧版本污染（含他项目条目），
-   * 也只把 `expectedProjectId` 当前项目 requirementId 集合内的条目写入索引。
-   * `expectedProjectId` 缺省时不启用该过滤（兼容既有调用与旧测试）；
-   * 生产调用点均传入当前 run 的 projectId。
+   * 也只把 `ownedRequirementIds` 列出的 requirementId 集合内的条目写入索引。
+   * `ownedRequirementIds` 缺省或为空时不启用该过滤（兼容既有调用与旧测试，避免空数组
+   * 误将全部历史覆盖过滤掉）；生产调用点均传入当前 run 已加载的 requirementId 集合。
+   * 传入集合中混入的跨项目 ID 只会导致对应条目不进入索引，不会中断加载。
    */
   private loadCoverageFromLogs(
     runId: string,
@@ -1397,7 +1412,10 @@ export class Orchestrator {
     const isEligible = (logEntry: any): boolean =>
       logEntry.status === 'COMPLETED'
       && (beforeBatch === undefined || logEntry.batch < beforeBatch);
-    const ownedSet = ownedRequirementIds ? new Set(ownedRequirementIds) : undefined;
+    // 未提供或空数组时不启用归属过滤：避免空数组误将全部历史覆盖过滤掉，导致回退/继续路径丢失已有覆盖。
+    const ownedSet = ownedRequirementIds && ownedRequirementIds.length > 0
+      ? new Set(ownedRequirementIds)
+      : undefined;
     const isOwned = (requirementId: unknown): boolean =>
       !ownedSet || (typeof requirementId === 'string' && ownedSet.has(requirementId));
     const analystLogs = pipelineRepo.getAgentLogs(runId, 'test_analyst');
@@ -1459,11 +1477,26 @@ export class Orchestrator {
     });
   }
 
+  private loadQuestionLedgerFromLogs(runId: string, beforeBatch: number): QuestionLedgerEntry[] {
+    let ledger: QuestionLedgerEntry[] = [];
+    for (const logEntry of pipelineRepo.getAgentLogs(runId, 'quality_manager')) {
+      if (logEntry.status !== 'COMPLETED' || logEntry.batch >= beforeBatch) continue;
+      const entries = logEntry.output_data?.questionLedger;
+      if (!Array.isArray(entries)) continue;
+      ledger = mergeQuestionLedgers(ledger, entries.filter((entry: any) =>
+        entry && typeof entry.questionId === 'string' && typeof entry.resumeId === 'string'
+        && typeof entry.contentHash === 'string' && typeof entry.status === 'string',
+      ));
+    }
+    return ledger;
+  }
+
   private syncFinalQualityOutput(runId: string, batch: number, state: Partial<TestGenState>): void {
     pipelineRepo.updateAgentLogOutput(runId, 'quality_manager', {
       finalTestCases: state.finalTestCases ?? [],
       coverageMatrix: state.coverageMatrix,
       qualityGaps: state.qualityGaps,
+      ...(state.questionLedger ? { questionLedger: state.questionLedger } : {}),
     }, batch);
   }
 
@@ -1577,6 +1610,7 @@ export class Orchestrator {
     selectedStoryIds: string[] = [],
     flowReferencedComponentContext: Map<string, any[]> = new Map(),
     htmlKnowledgeReference?: HtmlKnowledgeReference,
+    questionLedger: QuestionLedgerEntry[] = [],
   ) {
     const selectedStoryIdSet = new Set(selectedStoryIds);
     // Filter requirements to only include selected stories and their ACs
@@ -1678,6 +1712,7 @@ export class Orchestrator {
       htmlKnowledgeReference,
       selectedFlowIds,
       generationMode,
+      questionLedger,
       phase: 'analysis' as const,
     };
   }

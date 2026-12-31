@@ -590,6 +590,24 @@ describe('Orchestrator', () => {
     expect(mockRepo.markRunFailed).toHaveBeenCalledWith('run-1');
   });
 
+  it('persists question ledger in quality logs and restores it for later batches', () => {
+    const questionLedger = [{
+      questionId: 'Q-1', contentHash: 'hash-a', status: 'answered', resumeId: 'run-1',
+      askedBy: 'quality', askedAt: 1, updatedAt: 2, reopenCount: 0,
+    }];
+    orchestrator['syncFinalQualityOutput']('run-1', 1, { questionLedger } as any);
+    expect(mockRepo.updateAgentLogOutput).toHaveBeenCalledWith('run-1', 'quality_manager', expect.objectContaining({
+      questionLedger,
+    }), 1);
+
+    mockRepo.getAgentLogs.mockReturnValueOnce([{
+      batch: 1,
+      status: 'COMPLETED',
+      output_data: { questionLedger },
+    }]);
+    expect(orchestrator['loadQuestionLedgerFromLogs']('run-1', 2)).toEqual(questionLedger);
+  });
+
   it('deletes a quiescent run', async () => {
     await orchestrator.delete('run-1');
 

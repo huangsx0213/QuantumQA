@@ -368,7 +368,11 @@ describe('TestGenSession', () => {
       };
       vi.spyOn(await import('../graph/graph.ts'), 'buildTestGenGraph').mockReturnValue(fakeGraph as any);
 
-      const baseInput = { projectId: 'p', runId: 'run-1', generationMode: 'mixed', currentBatch: [] };
+      const questionLedger = [{
+        questionId: 'Q-1', contentHash: 'hash-a', status: 'answered', resumeId: 'run-1',
+        askedBy: 'quality', askedAt: 1, updatedAt: 2, reopenCount: 0,
+      }];
+      const baseInput = { projectId: 'p', runId: 'run-1', generationMode: 'mixed', currentBatch: [], questionLedger };
       const completedAgentOutputs = [
         { agentName: 'test_analyst', outputData: { testConditions: [{ id: 'c1' }], requirementAnalysis: { overallApproach: 'x' } } },
       ];
@@ -381,6 +385,7 @@ describe('TestGenSession', () => {
       // Merged state contains both base input and agent output
       expect(updateStateCalls[0].values).toMatchObject({
         generationMode: 'mixed',
+        questionLedger,
         testConditions: [{ id: 'c1' }],
       });
 

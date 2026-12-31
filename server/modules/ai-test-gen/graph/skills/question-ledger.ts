@@ -34,6 +34,17 @@ export interface QuestionLedgerEntry {
 
 export const MAX_REOPEN_COUNT = 10;
 
+export function mergeQuestionLedgers(
+  current: QuestionLedgerEntry[],
+  update: QuestionLedgerEntry[],
+): QuestionLedgerEntry[] {
+  const byIdentity = new Map<string, QuestionLedgerEntry>();
+  for (const entry of [...current, ...update]) {
+    byIdentity.set(`${entry.questionId}\u0000${entry.resumeId}`, entry);
+  }
+  return [...byIdentity.values()];
+}
+
 /** 审核者可执行的状态迁移（仅此集合允许）。 */
 const REVIEWER_TRANSITIONS: Record<QuestionStatus, QuestionStatus[]> = {
   open: ['deferred', 'answered', 'rejected'],

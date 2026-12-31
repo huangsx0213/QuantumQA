@@ -9,6 +9,7 @@ import type {
   CoverageMatrixContract,
 } from '../../../../shared/recording/agent-contracts.ts';
 import type { HtmlKnowledgeReference } from '../html-knowledge/types.ts';
+import { mergeQuestionLedgers } from './skills/question-ledger.ts';
 
 export interface BatchContext {
   currentBatch: number;
@@ -219,13 +220,7 @@ export const TestGenStateAnnotation = Annotation.Root({
   // reopenCount ≤ 10。仅审核者动作迁移；quality 的 emit_review.openQuestions 只能提新 open（askedBy:'quality'），
   // 不得改旧疑问状态。由 emit/质量环节写入，状态机在服务端确定性代码中重判。
   questionLedger: Annotation<QuestionLedgerEntry[]>({
-    reducer: (current, update) => {
-      const byId = new Map<string, QuestionLedgerEntry>();
-      for (const e of [...current, ...update]) {
-        byId.set(e.questionId, e);
-      }
-      return [...byId.values()];
-    },
+    reducer: mergeQuestionLedgers,
     default: () => [],
   }),
 });

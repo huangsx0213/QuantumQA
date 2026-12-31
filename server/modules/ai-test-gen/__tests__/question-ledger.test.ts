@@ -7,6 +7,7 @@ import {
   getUnresolvedQuestions,
   getQuestionsByRequirement,
   hasUnresolved,
+  mergeQuestionLedgers,
   type QuestionLedgerEntry,
   MAX_REOPEN_COUNT,
 } from '../graph/skills/question-ledger.ts';
@@ -48,6 +49,14 @@ describe('question-ledger §8 state machine', () => {
     const ledger = upsertQuestion([], baseEntry({ questionId: 'Q-1', contentHash: 'hash-a' }));
     const withTwo = upsertQuestion(ledger, baseEntry({ questionId: 'Q-2', contentHash: 'hash-b' }));
     expect(withTwo).toHaveLength(2);
+  });
+
+  it('mergeQuestionLedgers: repeated updates are idempotent and resume IDs remain distinct', () => {
+    const first = baseEntry({ questionId: 'Q-1', resumeId: 'resume-1' });
+    const secondRun = baseEntry({ questionId: 'Q-1', resumeId: 'resume-2' });
+    const merged = mergeQuestionLedgers([first], [first, secondRun]);
+    expect(merged).toHaveLength(2);
+    expect(merged.map((entry) => entry.resumeId).sort()).toEqual(['resume-1', 'resume-2']);
   });
 
   // ---- §8.4a 状态机迁移 ----\
@@ -183,6 +192,19 @@ describe('question-ledger §8 state machine', () => {
   });
 
   // ---- MAX_REOPEN_COUNT 常量 ----\
+  it('upsertQuestion: 达到重开上限后保留旧状态与内容', () => {
+    const capped: QuestionLedgerEntry[] = [{
+      ...baseEntry({ contentHash: 'hash-old', status: 'answered' }),
+      reopenCount: MAX_REOPEN_COUNT,
+    }];
+    const unchanged = upsertQuestion(capped, baseEntry({ contentHash: 'hash-new' }));
+    expect(unchanged[0]).toMatchObject({
+      contentHash: 'hash-old',
+      status: 'answered',
+      reopenCount: MAX_REOPEN_COUNT,
+    });
+  });
+
   it('MAX_REOPEN_COUNT 等于 10（设计上限）', () => {
     expect(MAX_REOPEN_COUNT).toBe(10);
   });

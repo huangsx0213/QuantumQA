@@ -923,11 +923,16 @@ export class Orchestrator {
           );
         }
         if (!loadedFromArray) {
+          const { requirementIds } = loadRunRequirementSource(row.project_id, {
+            requirementIds: Array.isArray(config.requirementIds) ? config.requirementIds : [],
+            flowIds: Array.isArray(config.flowIds) ? config.flowIds : [],
+            htmlKnowledgeSetId: config.htmlKnowledgeSetId,
+          }, ctx.htmlKnowledge);
           this.loadCoverageFromLogs(
             runId,
             coverage,
             row.current_batch || recoveredBatchNumber || 1,
-            Array.isArray(config.requirementIds) ? config.requirementIds : [],
+            requirementIds,
           );
         }
         const batchConditions: any[] = outcome.result.lastState?.testConditions ?? [];
@@ -1399,9 +1404,9 @@ export class Orchestrator {
    *
    * 纵深防御（设计 §7.2 S2）：即使日志/持久化 state 已被旧版本污染（含他项目条目），
    * 也只把 `ownedRequirementIds` 列出的 requirementId 集合内的条目写入索引。
-   * `ownedRequirementIds` 缺省或为空时不启用该过滤（兼容既有调用与旧测试，避免空数组
-   * 误将全部历史覆盖过滤掉）；生产调用点均传入当前 run 已加载的 requirementId 集合。
-   * 传入集合中混入的跨项目 ID 只会导致对应条目不进入索引，不会中断加载。
+   * `ownedRequirementIds` 缺省或为空时都不加载日志覆盖；空集合代表当前 run 没有已选需求。
+   * 生产调用点均传入经过当前项目归属校验的 requirementId 集合；即使配置混入外来 ID，
+   * 也只会加载当前项目已选需求的条目。
    */
   private loadCoverageFromLogs(
     runId: string,
@@ -1412,12 +1417,9 @@ export class Orchestrator {
     const isEligible = (logEntry: any): boolean =>
       logEntry.status === 'COMPLETED'
       && (beforeBatch === undefined || logEntry.batch < beforeBatch);
-    // 未提供或空数组时不启用归属过滤：避免空数组误将全部历史覆盖过滤掉，导致回退/继续路径丢失已有覆盖。
-    const ownedSet = ownedRequirementIds && ownedRequirementIds.length > 0
-      ? new Set(ownedRequirementIds)
-      : undefined;
+    const ownedSet = new Set(ownedRequirementIds ?? []);
     const isOwned = (requirementId: unknown): boolean =>
-      !ownedSet || (typeof requirementId === 'string' && ownedSet.has(requirementId));
+      typeof requirementId === 'string' && ownedSet.has(requirementId);
     const analystLogs = pipelineRepo.getAgentLogs(runId, 'test_analyst');
     for (const logEntry of analystLogs.filter(isEligible)) {
       const tcs: any[] = logEntry.output_data?.approvedConditions ?? logEntry.output_data?.testConditions ?? [];

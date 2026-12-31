@@ -25,6 +25,7 @@ import { makeCheckpoint } from '../graph/nodes/checkpoints.ts';
 import type { TestGenState } from '../graph/state.ts';
 import { nlCaseRepo } from '../../nl-cases/repository.ts';
 import { latestQualityOutputs } from 'shared/recording/test-gen-results.ts';
+import { requirementRepo } from '../../requirements/repository.ts';
 
 const mockRepo = vi.hoisted(() => ({
   getCacheStore: vi.fn(() => ({
@@ -931,13 +932,23 @@ describe('Orchestrator', () => {
       build: vi.fn(async () => context),
     } as unknown as ContextBuilder;
     const retrying = new Orchestrator(sseGateway, new RunCacheRegistry(), contextBuilder);
+    const requirementsSpy = vi.spyOn(requirementRepo, 'listByProject').mockReturnValue(
+      ['story-old', 'story-new'].map((id) => ({
+        id, projectId: 'project-1', title: id, description: '', level: 'story', status: 'APPROVED',
+        position: 0, parentId: null, isFlow: false, relatedRequirementIds: [],
+      })) as any,
+    );
 
-    await retrying.retry('retry-coverage');
+    try {
+      await retrying.retry('retry-coverage');
 
-    const serialized = mockRepo.updateRunState.mock.calls.at(-1)?.[1] as string;
-    const coverage = new Map(JSON.parse(serialized).summary);
-    expect(coverage.get('story-old')).toMatchObject({ conditionCount: 1 });
-    expect(coverage.get('story-new')).toMatchObject({ conditionCount: 1 });
+      const serialized = mockRepo.updateRunState.mock.calls.at(-1)?.[1] as string;
+      const coverage = new Map(JSON.parse(serialized).summary);
+      expect(coverage.get('story-old')).toMatchObject({ conditionCount: 1 });
+      expect(coverage.get('story-new')).toMatchObject({ conditionCount: 1 });
+    } finally {
+      requirementsSpy.mockRestore();
+    }
   });
 
   it('rebuilds retry coverage from completed prior batches and merges the retried batch once', async () => {
@@ -1009,21 +1020,31 @@ describe('Orchestrator', () => {
       build: vi.fn(async () => context),
     } as unknown as ContextBuilder;
     const retrying = new Orchestrator(sseGateway, new RunCacheRegistry(), contextBuilder);
+    const requirementsSpy = vi.spyOn(requirementRepo, 'listByProject').mockReturnValue(
+      ['story-prior', 'story-current'].map((id) => ({
+        id, projectId: 'project-1', title: id, description: '', level: 'story', status: 'APPROVED',
+        position: 0, parentId: null, isFlow: false, relatedRequirementIds: [],
+      })) as any,
+    );
 
-    await retrying.retry('retry-filtered');
+    try {
+      await retrying.retry('retry-filtered');
 
-    const serialized = mockRepo.updateRunState.mock.calls.at(-1)?.[1] as string;
-    const coverage = new Map<string, any>(JSON.parse(serialized).summary);
-    expect(coverage.get('story-prior')).toMatchObject({
-      conditionCount: 1,
-      caseCountByLevel: { component: 1, integration: 0 },
-    });
-    expect(coverage.get('story-current')).toMatchObject({
-      conditionCount: 1,
-      caseCountByLevel: { component: 1, integration: 0 },
-    });
-    expect(coverage.has('story-failed')).toBe(false);
-    expect(coverage.has('story-future')).toBe(false);
+      const serialized = mockRepo.updateRunState.mock.calls.at(-1)?.[1] as string;
+      const coverage = new Map<string, any>(JSON.parse(serialized).summary);
+      expect(coverage.get('story-prior')).toMatchObject({
+        conditionCount: 1,
+        caseCountByLevel: { component: 1, integration: 0 },
+      });
+      expect(coverage.get('story-current')).toMatchObject({
+        conditionCount: 1,
+        caseCountByLevel: { component: 1, integration: 0 },
+      });
+      expect(coverage.has('story-failed')).toBe(false);
+      expect(coverage.has('story-future')).toBe(false);
+    } finally {
+      requirementsSpy.mockRestore();
+    }
   });
 
   it('returns typed errors for missing runs and invalid resume/retry states', async () => {

@@ -270,7 +270,10 @@ describe('cross-project reference-run isolation (R1/R2)', () => {
 
     const orchestrator = new Orchestrator(new SSEGateway(), new RunCacheRegistry(), {} as any);
     const coverage = new CoverageIndex();
-    (orchestrator as any).loadCoverageFromLogs('run-any', coverage, undefined, OWN_PROJECT);
+    (orchestrator as any).loadCoverageFromLogs(
+      'run-any', coverage, undefined,
+      ownRequirements().map((r) => r.id),
+    );
 
     expect(coverage.size).toBe(1);
     expect(coverage.componentConditionsFor('story-own')).toHaveLength(1);

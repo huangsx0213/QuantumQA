@@ -593,7 +593,7 @@ export class Orchestrator {
               ctx.sendEvent('reference:skipped', { runId: refId, reason: 'not-in-current-project', message });
               continue;
             }
-            this.loadCoverageFromLogs(refId, accumulatedCoverage, undefined, projectId);
+            this.loadCoverageFromLogs(refId, accumulatedCoverage, undefined, requirementIds);
             log.info(`Loaded conditions+cases from reference run ${refId}`);
           } catch (e) {
             log.error(`Failed to load reference coverage from run ${refId}: ${e}`);
@@ -918,7 +918,7 @@ export class Orchestrator {
             runId,
             coverage,
             row.current_batch || recoveredBatchNumber || 1,
-            row.project_id,
+            Array.isArray(config.requirementIds) ? config.requirementIds : [],
           );
         }
         const batchConditions: any[] = outcome.result.lastState?.testConditions ?? [];
@@ -1084,7 +1084,7 @@ export class Orchestrator {
     // Load accumulated coverage from past agent logs
     const accumulatedCoverage = new CoverageIndex();
     try {
-      this.loadCoverageFromLogs(runId, accumulatedCoverage, currentBatch, projectId);
+      this.loadCoverageFromLogs(runId, accumulatedCoverage, currentBatch, requirementIds);
     } catch (e) {
       Log.for('orchestrator').warn(`Failed to load past coverage for retry: ${e}`);
     }
@@ -1252,7 +1252,7 @@ export class Orchestrator {
 
     if (!loadedFromState) {
       try {
-        this.loadCoverageFromLogs(runId, accumulatedCoverage, startFrom + 1, projectId);
+        this.loadCoverageFromLogs(runId, accumulatedCoverage, startFrom + 1, requirementIds);
         if (accumulatedCoverage.size > 0) {
           Log.for('orchestrator').info(`Pre-loaded coverage for ${accumulatedCoverage.size} requirements from past logs before continuing`);
         }
@@ -1392,20 +1392,14 @@ export class Orchestrator {
     runId: string,
     coverage: CoverageIndex,
     beforeBatch?: number,
-    expectedProjectId?: string,
+    ownedRequirementIds?: string[],
   ): void {
     const isEligible = (logEntry: any): boolean =>
       logEntry.status === 'COMPLETED'
       && (beforeBatch === undefined || logEntry.batch < beforeBatch);
-    // 仅查询一次：列出当前项目 requirementId 集合（而非每批每次查询）。
-    let ownedRequirementIds: Set<string> | undefined;
-    if (expectedProjectId) {
-      ownedRequirementIds = new Set(
-        requirementRepo.listByProject(expectedProjectId).map((requirement) => requirement.id),
-      );
-    }
+    const ownedSet = ownedRequirementIds ? new Set(ownedRequirementIds) : undefined;
     const isOwned = (requirementId: unknown): boolean =>
-      !ownedRequirementIds || (typeof requirementId === 'string' && ownedRequirementIds.has(requirementId));
+      !ownedSet || (typeof requirementId === 'string' && ownedSet.has(requirementId));
     const analystLogs = pipelineRepo.getAgentLogs(runId, 'test_analyst');
     for (const logEntry of analystLogs.filter(isEligible)) {
       const tcs: any[] = logEntry.output_data?.approvedConditions ?? logEntry.output_data?.testConditions ?? [];

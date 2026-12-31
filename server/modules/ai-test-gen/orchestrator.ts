@@ -1479,7 +1479,14 @@ export class Orchestrator {
 
   private loadQuestionLedgerFromLogs(runId: string, beforeBatch: number): QuestionLedgerEntry[] {
     let ledger: QuestionLedgerEntry[] = [];
-    for (const logEntry of pipelineRepo.getAgentLogs(runId, 'quality_manager')) {
+    let qualityLogs: any[];
+    try {
+      qualityLogs = pipelineRepo.getAgentLogs(runId, 'quality_manager');
+    } catch (error) {
+      Log.for('orchestrator').warn(`Failed to load question ledger logs for ${runId}: ${error}`);
+      return ledger;
+    }
+    for (const logEntry of qualityLogs) {
       if (logEntry.status !== 'COMPLETED' || logEntry.batch >= beforeBatch) continue;
       const entries = logEntry.output_data?.questionLedger;
       if (!Array.isArray(entries)) continue;

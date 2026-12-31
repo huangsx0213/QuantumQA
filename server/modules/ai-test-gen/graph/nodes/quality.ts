@@ -121,8 +121,10 @@ const outputProfile = createQualityOutputProfile(draftCases as any);
         coverageMatrix: computedCoverageMatrix,
       });
 
-      // §8.3：将质量环节 emit_review.openQuestions 写入 questionLedger（状态 open，askedBy:'quality'）。
-      const openQuestionEntries: QuestionLedgerEntry[] = [];
+      // §8.3：将质量环节 emit_review.openQuestions 写入 questionLedger。
+      // 经由 upsertQuestion 走幂等/状态保持/内容实质变化重开状态机（questionId + contentHash + resumeId 幂等键），
+      // 由服务端确定性代码重判；quality 只能提新 open，不得改旧疑问状态。
+      let questionLedger: QuestionLedgerEntry[] = state.questionLedger ?? [];
       for (const rec of toolCallRecords ?? []) {
         if (rec.name !== 'emit_review') continue;
         if (!rec.input || typeof rec.input !== 'object') continue;
@@ -133,14 +135,11 @@ const outputProfile = createQualityOutputProfile(draftCases as any);
           if (!q || typeof q !== 'object') continue;
           const questionId = String(q.questionId ?? '').trim();
           if (!questionId) continue;
-          openQuestionEntries.push({
+          questionLedger = upsertQuestion(questionLedger, {
             questionId,
             contentHash: String(q.contentHash ?? ''),
             status: 'open',
             askedBy: 'quality',
-            askedAt: Date.now(),
-            updatedAt: Date.now(),
-            reopenCount: 0,
             resumeId: state.runId,
             relatedRequirementId: q.relatedRequirementId ? String(q.relatedRequirementId) : undefined,
             relatedCaseId: q.relatedCaseId ? String(q.relatedCaseId) : undefined,
@@ -153,7 +152,7 @@ const outputProfile = createQualityOutputProfile(draftCases as any);
         coverageMatrix: computedCoverageMatrix,
         skillCalls: toSkillCallRecords(agentName, toolCallRecords),
         phase: 'final-review' as const,
-        questionLedger: openQuestionEntries,
+        questionLedger,
       };
     } catch (err: any) {
       observer?.onError?.(agentName, err);

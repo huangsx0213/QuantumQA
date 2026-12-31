@@ -918,6 +918,7 @@ export class Orchestrator {
             runId,
             coverage,
             row.current_batch || recoveredBatchNumber || 1,
+            row.project_id,
           );
         }
         const batchConditions: any[] = outcome.result.lastState?.testConditions ?? [];
@@ -1083,7 +1084,7 @@ export class Orchestrator {
     // Load accumulated coverage from past agent logs
     const accumulatedCoverage = new CoverageIndex();
     try {
-      this.loadCoverageFromLogs(runId, accumulatedCoverage, currentBatch);
+      this.loadCoverageFromLogs(runId, accumulatedCoverage, currentBatch, projectId);
     } catch (e) {
       Log.for('orchestrator').warn(`Failed to load past coverage for retry: ${e}`);
     }
@@ -1251,7 +1252,7 @@ export class Orchestrator {
 
     if (!loadedFromState) {
       try {
-        this.loadCoverageFromLogs(runId, accumulatedCoverage, startFrom + 1);
+        this.loadCoverageFromLogs(runId, accumulatedCoverage, startFrom + 1, projectId);
         if (accumulatedCoverage.size > 0) {
           Log.for('orchestrator').info(`Pre-loaded coverage for ${accumulatedCoverage.size} requirements from past logs before continuing`);
         }

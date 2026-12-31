@@ -143,14 +143,18 @@ ${JSON.stringify(schema, null, 2)}${hintsSection}${contextSection}`;
 const MAX_REACT_ROUNDS = Number(process.env.TEST_GEN_MAX_REACT_ROUNDS) || 40;
 
 // E3: Truncate large tool results to avoid context bloat
-const MAX_TOOL_RESULT_CHARS = 6000;
-const UNTRUNCATED_TOOLS = new Set(['draft_case_detail_query']);
+export const MAX_TOOL_RESULT_CHARS = 6000;
+// §4 t1：ISTQB 指导在工具层的上限，允许完整送达（不被 6000 截半）。
+export const ISTQB_GUIDE_TOOL_MAX_CHARS = 24000;
+export const UNTRUNCATED_TOOLS: Record<string, number> = {
+  draft_case_detail_query: 120_000,
+  istqb_guide: ISTQB_GUIDE_TOOL_MAX_CHARS,
+};
 
 function truncateToolResult(content: string, toolName?: string): string {
   if (!content || typeof content !== 'string') return '';
-  if (toolName && UNTRUNCATED_TOOLS.has(toolName)) {
-    // Baseline entities like draft test cases require full fidelity (29 cases ~70k chars)
-    const maxChars = 120_000;
+  if (toolName && Object.hasOwn(UNTRUNCATED_TOOLS, toolName)) {
+    const maxChars = UNTRUNCATED_TOOLS[toolName];
     if (content.length <= maxChars) return content;
     return content.slice(0, maxChars) + `\n...(truncated, ${content.length} chars total)`;
   }

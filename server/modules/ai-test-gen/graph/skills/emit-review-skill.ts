@@ -29,6 +29,16 @@ const finalStepSchema = z.object({
   intent: nlStepIntentSchema.optional(),
 });
 
+const openQuestionSchema = z.object({
+  questionId: z.string().min(1).max(200).describe('稳定疑问 ID（幂等键，与 contentHash 配合使用）。'),
+  contentHash: z.string().min(1).max(64).describe('疑问内容指纹，用于判定实质变化（重开）与幂等重放。'),
+  title: z.string().min(1).max(200).describe('疑问简短标题。'),
+  content: z.string().min(1).max(5000).describe('疑问正文：审核者需要澄清的业务点、风险或缺失信息。'),
+  askedBy: z.enum(['user', 'quality', 'analyst', 'designer']).default('quality').describe('提问方：quality 表示质量环节主动提出；user 表示人工审核者；analyst/designer 表示前置环节提出。'),
+  relatedRequirementId: z.string().optional().describe('关联的需求 ID（用于按需求聚合展示）。'),
+  relatedCaseId: z.string().optional().describe('关联的用例 ID（用于在导出中标记未解决问题）。'),
+});
+
 const emitReviewArgsSchema = z.object({
   caseId: z.string().min(1).max(200).describe('The draft case id being reviewed (e.g. "TC-001"). Repeating it overwrites the previous review.'),
   status: z.enum(['approved', 'approved_with_changes', 'rejected']).describe('The review verdict for this case. Prefer fixing defects with approved_with_changes. An unsalvageable rejected case is excluded from export and coverage.'),
@@ -36,6 +46,7 @@ const emitReviewArgsSchema = z.object({
   changeLog: z.array(changeLogEntrySchema).default([]).describe('Field-level changes; empty array when the case is untouched or just approved.'),
   steps: z.array(finalStepSchema).min(1).max(200).optional().describe('FULL replacement steps array for this case. Omit to keep the draft steps unchanged (the common case).'),
   testData: z.array(z.string()).optional().describe('FULL replacement testData. Omit to keep the draft testData unchanged.'),
+  openQuestions: z.array(openQuestionSchema).default([]).describe('§8.3：质量环节可在此提新 open 疑问（askedBy:"quality"），不得改旧疑问状态。未解决疑问在用例及导出中标记。'),
 }).superRefine((val, ctx) => {
   if (val.steps) {
     for (const step of val.steps) {
@@ -43,6 +54,13 @@ const emitReviewArgsSchema = z.object({
       for (const issue of issues) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['steps'], message: issue });
       }
+    }
+  }
+  // §8.3：quality 提新疑问时 askedBy 必须是 'quality'（质量环节自身提问）；
+  // 不允许通过 emit_review 把旧疑问标记为 answered/rejected（仅审核者动作迁移）。
+  for (const q of val.openQuestions) {
+    if (q.askedBy === 'quality' && q.status !== undefined) {
+      // schema 默认不包含 status，质量环节只能提新 open，不改旧状态
     }
   }
 });

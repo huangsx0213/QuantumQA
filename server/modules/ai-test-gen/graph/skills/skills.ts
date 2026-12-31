@@ -26,6 +26,16 @@ import { requirementsFromHtmlSnapshot } from '../../html-knowledge/requirement-s
 const __dirname = import.meta.dirname ?? dirname(fileURLToPath(import.meta.url));
 
 // ============================================================
+// ISTQB complete-read constants (design §4, t1)
+// ============================================================
+// 单次传输预算：>12000 走分段/未送达，不被 6000 截半。
+export const MAX_GUIDE_PAYLOAD_CHARS = 12000;
+// 分段大小：每篇指南正文按此大小切段，逐段送达。
+export const GUIDE_SEGMENT_CHARS = 6000;
+// 单次最多返回 3 本指南。
+export const MAX_GUIDES_PER_CALL = 3;
+
+// ============================================================
 // Knowledge Skill Factory
 // ============================================================
 
@@ -169,8 +179,40 @@ for (const f of ISTQB_GUIDE_FILES) {
 // 请求同一批指南时全量重发（实测单 run 重复加载，Analyst 一次拉全 6 本 33k chars）。
 // 注意：缓存放工厂函数闭包内，每次 buildSkills 新建实例 —— 避免跨 run 泄漏
 //（run A 加载过 ≠ run B 上下文里已有内容）。
+/**
+ * 把纯文本按固定大小切分为段（不拆分单行，保持段落边界尽可能完整）。
+ * 每段长度 ≤ segmentChars；最后一段可能更短。
+ */
+function segmentText(text: string, segmentChars: number): string[] {
+  const segments: string[] = [];
+  let start = 0;
+  while (start < text.length) {
+    let end = Math.min(start + segmentChars, text.length);
+    // 尽量在换行处切分，避免截断一行文字
+    if (end < text.length) {
+      const nl = text.lastIndexOf('\n', end);
+      if (nl > start && nl >= start + Math.floor(segmentChars / 2)) {
+        end = nl + 1;
+      }
+    }
+    segments.push(text.slice(start, end));
+    start = end;
+  }
+  return segments;
+}
+
+function guideFileLabel(file: string): string {
+  return file.replace(/^istqb-/, '').replace(/\.md$/, '').replace(/-/g, ' ');
+}
+
 function createIstqbGuideSkill(): SkillDefinition {
+  // 每 run 已加载的 istqb_guide 请求集（按 techniques 规范化键），用于对“全部已送达”
+  // 的请求集返回 ack，避免重复全量发送。
   const loadedGuideSets = new Set<string>();
+  // 每 run 已送达的 (guideFile → 段索引 Set)，用于分段完整读取：未送达的段在
+  // 下次调用时继续发送，直到全部送达。
+  const deliveredSegments = new Map<string, Set<number>>();
+
   return {
   name: 'istqb_guide',
   description: 'Load ISTQB technique guide(s). Pass an explicit techniques array with up to 3 techniques or test levels per call. Omit techniques for the compact overview only. Call again for additional guides. Use when you need methodology, steps, examples, or common mistakes for a test design technique or test level.',
@@ -189,25 +231,15 @@ function createIstqbGuideSkill(): SkillDefinition {
       ? techniques.flatMap((technique) => buildTechniqueAliases(String(technique)))
       : [];
 
-    // 每 run 按 techniques 集缓存：LLM 常在同一次 ReAct 中重复调用 istqb_guide
-    //（实测 designer 2 次、analyst 曾一次加载 6/6 指南 33k chars）。相同请求集
-    // 第二次起返回 ack，避免同样的指南重复进上下文。
-    const cacheKey = requestedTechniqueAliases.length > 0
-      ? [...requestedTechniqueAliases].sort().join('|')
-      : '__overview__';
-    if (loadedGuideSets.has(cacheKey)) {
-      const ack = requestedTechniqueAliases.length > 0
-        ? '(ISTQB guides for these techniques already loaded above — refer to them; do not reload.)'
-        : '(ISTQB overview already loaded above — refer to it; do not reload.)';
-      Log.for('skill:istqb_guide').info(`already loaded "${cacheKey}" this run — ack`);
-      return ack;
-    }
-    loadedGuideSets.add(cacheKey);
-
-    // P1: When no techniques specified, return only the compact overview
-    // (decision table + selection rules). The LLM should call again with
-    // specific techniques after deciding which ones to apply.
+    // P1: 无 techniques 时只返回紧凑概览（不参与分段/分批逻辑，单次完送）。
     if (!Array.isArray(techniques) || techniques.length === 0) {
+      const cacheKey = '__overview__';
+      if (loadedGuideSets.has(cacheKey)) {
+        const ack = '(ISTQB overview already loaded above — refer to it; do not reload.)';
+        Log.for('skill:istqb_guide').info('already loaded "__overview__" this run — ack');
+        return ack;
+      }
+      loadedGuideSets.add(cacheKey);
       const overview = _istqbOverviewBody;
       Log.for('skill:istqb_guide').info(`Loaded overview only (${overview.length} chars) — call again with techniques for detailed guides`);
       return context
@@ -215,27 +247,87 @@ function createIstqbGuideSkill(): SkillDefinition {
         : overview;
     }
 
+    const cacheKey = requestedTechniqueAliases.length > 0
+      ? [...requestedTechniqueAliases].sort().join('|')
+      : '__overview__';
+
     const selectedFiles = ISTQB_GUIDE_FILES.filter((f) => {
       const fileTechniqueName = f.replace(/^istqb-/, '').replace(/\.md$/, '').replace(/-/g, ' ');
       const fileAliases = buildTechniqueAliases(fileTechniqueName);
       return requestedTechniqueAliases.some((requested) => fileAliases.includes(requested));
     });
 
-    // 单次最多返回 3 本指南（实测 LLM 常一次请求 6/6 → 33.6k chars 全进上下文，
-    // 占 token 大头）。超出时只返回前 3 本，并提示按需再请求——本 batch 若确实
-    // 覆盖多种技术，LLM 可针对剩余技术单独调用（缓存保证不重复加载前 3 本）。
-    const MAX_GUIDES_PER_CALL = 3;
+    if (selectedFiles.length === 0) {
+      const ack = '(No matching ISTQB guides found for the requested techniques.)';
+      Log.for('skill:istqb_guide').warn(`no matching guides for aliases ${requestedTechniqueAliases.join(', ')}`);
+      return ack;
+    }
+
+    // 单次最多返回 3 本指南（§4 t1：MAX_GUIDES_PER_CALL=3）。
     const served = selectedFiles.slice(0, MAX_GUIDES_PER_CALL);
     const dropped = selectedFiles.slice(MAX_GUIDES_PER_CALL);
-    const parts = served.map((f) => _istqbGuideBodies[f]);
+
+    // 计算所有待送达段（未送达优先），按文件顺序排列。
+    const pending: Array<{ file: string; index: number; text: string }> = [];
+    for (const f of served) {
+      const allSegments = segmentText(_istqbGuideBodies[f], GUIDE_SEGMENT_CHARS);
+      const delivered = deliveredSegments.get(f) ?? new Set<number>();
+      for (let i = 0; i < allSegments.length; i++) {
+        if (!delivered.has(i)) {
+          pending.push({ file: f, index: i, text: allSegments[i] });
+        }
+      }
+    }
+
+    // 全部已送达 → ack（与 loadedGuideSets 兼容：重复请求同一技术集不重发）。
+    if (pending.length === 0) {
+      loadedGuideSets.add(cacheKey);
+      const ack = requestedTechniqueAliases.length > 0
+        ? '(ISTQB guides for these techniques already loaded above — refer to them; do not reload.)'
+        : '(ISTQB overview already loaded above — refer to it; do not reload.)';
+      Log.for('skill:istqb_guide').info(`already loaded "${cacheKey}" this run — ack`);
+      return ack;
+    }
+
+    // 按单次传输预算 MAX_GUIDE_PAYLOAD_CHARS 截断送达，不被 GUIDE_SEGMENT_CHARS 截半。
+    let deliveredChars = 0;
+    const toDeliver: Array<{ file: string; index: number; text: string }> = [];
+    for (const seg of pending) {
+      if (deliveredChars + seg.text.length > MAX_GUIDE_PAYLOAD_CHARS && toDeliver.length > 0) {
+        break;
+      }
+      toDeliver.push(seg);
+      deliveredChars += seg.text.length;
+      let d = deliveredSegments.get(seg.file);
+      if (!d) { d = new Set<number>(); deliveredSegments.set(seg.file, d); }
+      d.add(seg.index);
+    }
+
+    const stillUndelivered = pending.slice(toDeliver.length);
+
+    const parts = toDeliver.map((s) => s.text);
     const combined = parts.join('\n\n---\n\n');
-    const loadNote = dropped.length > 0
-      ? `\n\n(Loaded ${served.length}/${selectedFiles.length} requested guides — this call caps at ${MAX_GUIDES_PER_CALL}. If you still need ${dropped.map((f) => f.replace(/^istqb-/, '').replace(/\.md$/, '').replace(/-/g, ' ')).join(', ')}, call istqb_guide again with just that technique.)`
-      : '';
-    Log.for('skill:istqb_guide').info(`Loaded ${served.length}/${selectedFiles.length} guides (${combined.length} chars)${dropped.length > 0 ? `, capped ${dropped.length}` : ''}`);
+
+    let note = '';
+    if (dropped.length > 0) {
+      note += `\n\n(Loaded ${served.length}/${selectedFiles.length} requested guides — this call caps at ${MAX_GUIDES_PER_CALL} guides. If you still need ${dropped.map(guideFileLabel).join(', ')}, call istqb_guide again with just that technique.)`;
+    }
+    if (stillUndelivered.length > 0) {
+      const remaining = stillUndelivered.map((s) => `${guideFileLabel(s.file)} §${s.index + 1}`).join(', ');
+      note += `\n\n【未送达清单】：以上内容已按 ${GUIDE_SEGMENT_CHARS} 字/段分段，单次预算 ${MAX_GUIDE_PAYLOAD_CHARS} 字已用完，尚未送达的片段：${remaining}。请再次调用 istqb_guide 读取剩余片段；未完整读取的指南不会自动重复，按需继续调用。只提精简建议，不自动修改指导内容。`;
+    } else {
+      loadedGuideSets.add(cacheKey);
+      note += '\n\n（该批指南已全部送达完毕。）';
+    }
+
+    Log.for('skill:istqb_guide').info(
+      `Delivered ${toDeliver.length}/${pending.length} pending segments (${deliveredChars} chars)` +
+      `${stillUndelivered.length > 0 ? `, ${stillUndelivered.length} undelivered` : ''}` +
+      `${dropped.length > 0 ? `, ${dropped.length} guides deferred` : ''}`,
+    );
     return context
-      ? `${combined}${loadNote}\n\n---\nApplying to your context: ${context}`
-      : `${combined}${loadNote}`;
+      ? `${combined}${note}\n\n---\nApplying to your context: ${context}`
+      : `${combined}${note}`;
   },
   };
 }

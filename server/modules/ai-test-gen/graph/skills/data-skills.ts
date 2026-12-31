@@ -8,6 +8,15 @@ import { Log } from '../../../../shared/services/logger.ts';
 import { CoverageIndex, type IndexedComponentCondition } from '../../coverage-index.ts';
 
 // ============================================================
+// Batch limits (design §5.2a)
+// ============================================================
+// 单次批量查询最多处理的 requirement ID 数；超过则只取前 N 条，其余被静默舍弃
+//（不新增工具、不改工具名与既有失败语义：不报错、不中断）。
+export const MAX_BATCH_REQUIREMENT_IDS = 5;
+// previous_batch_* 查询最多返回的历史条目数。
+export const MAX_BATCH_HISTORY_ITEMS = 20;
+
+// ============================================================
 // Query cache — prevents LLM from re-querying same IDs
 // ============================================================
 const reqDetailCache = new Map<string, unknown>();
@@ -180,8 +189,15 @@ const result = isConditionIdLike(id)
         return result;
       };
 
-      // Query only new IDs
-      for (const id of newIds) {
+      // §5.2a：单次批量查询最多处理 MAX_BATCH_REQUIREMENT_IDS 条，超出静默舍弃
+      //（不报错、不中断，不改既有失败语义）。
+      const cappedNewIds = newIds.slice(0, MAX_BATCH_REQUIREMENT_IDS);
+      if (cappedNewIds.length < newIds.length) {
+        rqLog.warn(`Batch query capped: ${newIds.length} requested, serving ${cappedNewIds.length} (limit ${MAX_BATCH_REQUIREMENT_IDS})`);
+      }
+
+      // Query only new IDs (capped)
+      for (const id of cappedNewIds) {
         queryOne(id);
       }
 
@@ -562,13 +578,20 @@ export function makePreviousBatchConditionsQuery(
 
       try {
         const run = historyRepository.getRun(runId);
-        const isCurrentProjectRequirement = repository
-          .listByProject(projectId)
-          .some((requirement) => requirement.id === id);
+        const ownedRequirementIds = new Set(
+          repository.listByProject(projectId).map((requirement) => requirement.id),
+        );
+        const isCurrentProjectRequirement = ownedRequirementIds.has(id);
         if (!run || run.project_id !== projectId || !isCurrentProjectRequirement) {
           return { error: OWNERSHIP_SAFE_REQUIREMENT_ERROR, conditions: [] };
         }
-const conditions = loadCoverageIndex(runId).componentConditionsFor(id).map((c) => ({
+        // §7.2 S3：读取侧归属复核 —— run.state 覆盖索引可能被旧版本污染（含他项目条目），
+        // 返回前只保留仍属于当前项目的 requirementId 条目。
+        const matched = loadCoverageIndex(runId).componentConditionsFor(id)
+          .filter((c) => ownedRequirementIds.has(c.requirementId));
+        // §5.2a：previous_batch_* 查询最多返回 MAX_BATCH_HISTORY_ITEMS 条。
+        const cappedConditions = matched.slice(0, MAX_BATCH_HISTORY_ITEMS);
+        const conditions = cappedConditions.map((c) => ({
           referenceId: `component:${c.requirementId}:${c.id}`,
           id: c.id,
           title: c.condition.slice(0, 120),
@@ -612,13 +635,19 @@ export function makePreviousBatchCasesQuery(
 
       try {
         const run = historyRepository.getRun(runId);
-        const isCurrentProjectRequirement = repository
-          .listByProject(projectId)
-          .some((requirement) => requirement.id === id);
+        const ownedRequirementIds = new Set(
+          repository.listByProject(projectId).map((requirement) => requirement.id),
+        );
+        const isCurrentProjectRequirement = ownedRequirementIds.has(id);
         if (!run || run.project_id !== projectId || !isCurrentProjectRequirement) {
           return { error: OWNERSHIP_SAFE_REQUIREMENT_ERROR, cases: [] };
         }
-const cases = loadCoverageIndex(runId).casesFor(id).map((c) => ({
+        // §7.2 S3：读取侧归属复核 —— 只返回仍属于当前项目的 requirementId 条目。
+        const matched = loadCoverageIndex(runId).casesFor(id)
+          .filter((c) => ownedRequirementIds.has(c.requirementId));
+        // §5.2a：previous_batch_* 查询最多返回 MAX_BATCH_HISTORY_ITEMS 条。
+        const cappedCases = matched.slice(0, MAX_BATCH_HISTORY_ITEMS);
+        const cases = cappedCases.map((c) => ({
           title: c.title.slice(0, 120),
           testLevel: c.testLevel,
           conditionId: c.conditionId,

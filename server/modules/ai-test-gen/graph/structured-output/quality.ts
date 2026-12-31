@@ -74,6 +74,21 @@ const QualityRuntimeSchema = z.object({
       byConditionType: z.record(z.string(), z.number()).optional(),
     }),
   }).optional(),
+  // §8.3：质量环节提的新 open 疑问（askedBy:'quality'），可加入账本与用例标记。
+  openQuestions: z.array(z.object({
+    questionId: z.string().min(1),
+    contentHash: z.string().min(1),
+    status: z.enum(['open', 'deferred', 'answered', 'rejected', 'expired', 'auto_closed']).default('open'),
+    askedBy: z.enum(['user', 'quality', 'analyst', 'designer']).default('quality'),
+    title: z.string().min(1).max(200).optional(),
+    content: z.string().max(5000).optional(),
+    askedAt: z.number().optional(),
+    updatedAt: z.number().optional(),
+    reopenCount: z.number().optional(),
+    resumeId: z.string().optional(),
+    relatedRequirementId: z.string().optional(),
+    relatedCaseId: z.string().optional(),
+  })).default([]),
 });
 
 type QualityRuntimeOutput = z.infer<typeof QualityRuntimeSchema>;
@@ -548,6 +563,12 @@ export function createQualityOutputProfile(draftCases: QualityDraftCase[] = []):
       if (input.coverageMatrix && typeof input.coverageMatrix === 'object') {
         normalized.coverageMatrix = normalizeCoverageMatrix(input.coverageMatrix as Record<string, unknown>);
       }
+      // Preserve openQuestions (quality env 可提新 open 疑问，需随结果一起透传)
+      if (Array.isArray(input.openQuestions)) {
+        normalized.openQuestions = input.openQuestions.filter(
+          (q) => q && typeof q === 'object' && typeof (q as Record<string, unknown>).questionId === 'string',
+        );
+      }
       return normalized;
     },
     parse(normalized: unknown, source?: 'emit'): QualityRuntimeOutput {
@@ -718,16 +739,41 @@ function tryExtractQualityFromEmitTools(
 
   // last-write-wins by caseId
   const reviewByCase = new Map<string, Record<string, unknown>>();
+  // §8.3：按 caseId 收集质量环节提的新 open 疑问（askedBy:'quality'），用于 questionLedger 写入与用例标记。
+  const openQuestionsByCase = new Map<string, Record<string, unknown>[]>();
+  const allOpenQuestions: Record<string, unknown>[] = [];
   for (const rec of reviews) {
     if (!rec.input || typeof rec.input !== 'object') continue;
     const caseId = String((rec.input as any).caseId ?? '').trim();
     if (caseId) reviewByCase.set(caseId, rec.input as Record<string, unknown>);
+    const openQuestions = Array.isArray((rec.input as any).openQuestions)
+      ? (rec.input as any).openQuestions
+      : [];
+    const valid = openQuestions.filter(
+      (q) => q && typeof q === 'object' && String(q.questionId ?? '').trim(),
+    );
+    if (valid.length > 0) {
+      const existing = openQuestionsByCase.get(caseId) ?? [];
+      openQuestionsByCase.set(caseId, [...existing, ...valid]);
+      allOpenQuestions.push(...valid);
+    }
   }
 
   const finalTestCases: Record<string, unknown>[] = [];
   for (const draft of draftCases) {
     const review = reviewByCase.get(draft.id);
     if (!review) continue;
+    // §8：本条用例的未解决疑问在用例中标记。
+    const caseQuestions = openQuestionsByCase.get(draft.id) ?? [];
+    const unresolvedQuestions = caseQuestions
+      .filter((q) => {
+        const status = String(q.status ?? 'open');
+        return status === 'open' || status === 'deferred';
+      })
+      .map((q) => ({
+        questionId: String(q.questionId),
+        status: String(q.status ?? 'open'),
+      }));
     finalTestCases.push({
       id: draft.id,
       title: draft.title ?? `Case ${draft.id}`,
@@ -748,6 +794,7 @@ function tryExtractQualityFromEmitTools(
       changeLog: Array.isArray(review.changeLog) ? review.changeLog : [],
       ...(Array.isArray(review.steps) ? { steps: review.steps } : {}),
       ...(Array.isArray(review.testData) ? { testData: review.testData } : {}),
+      ...(unresolvedQuestions.length > 0 ? { unresolvedQuestions } : {}),
     });
   }
 
@@ -783,7 +830,12 @@ function tryExtractQualityFromEmitTools(
     },
   };
 
-  return { finalTestCases, coverageMatrix };
+  return {
+    finalTestCases,
+    coverageMatrix,
+    // §8.3：质量环节提的新 open 疑问，由调用方（quality node）写入 questionLedger。
+    openQuestions: allOpenQuestions,
+  };
 }
 
 function countFinalTestCasesInText(contentText: string): number {

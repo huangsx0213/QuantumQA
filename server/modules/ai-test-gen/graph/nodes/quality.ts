@@ -1,8 +1,9 @@
-import type { TestGenState } from '../state';
+import type { TestGenState, QuestionLedgerEntry } from '../state';
 import type { AgentObserver, SkillDefinition } from './types';
 import type { AIProvider } from '../../infra/provider.ts';
 import type { CoverageMatrix } from '../../../../../shared/contracts/index.ts';
 import type { FinalTestCaseContract } from '../../../../../shared/recording/agent-contracts.ts';
+import { upsertQuestion } from '../skills/question-ledger.ts';
 import { mergeSignals } from '../../infra/provider.ts';
 import { callLLMWithStructuredOutput, toSkillCallRecords } from './utils';
 import { buildQualitySystemPrompt, buildQualityUserMessage } from '../prompts';
@@ -120,11 +121,39 @@ const outputProfile = createQualityOutputProfile(draftCases as any);
         coverageMatrix: computedCoverageMatrix,
       });
 
+      // §8.3：将质量环节 emit_review.openQuestions 写入 questionLedger（状态 open，askedBy:'quality'）。
+      const openQuestionEntries: QuestionLedgerEntry[] = [];
+      for (const rec of toolCallRecords ?? []) {
+        if (rec.name !== 'emit_review') continue;
+        if (!rec.input || typeof rec.input !== 'object') continue;
+        const openQuestions = Array.isArray((rec.input as any).openQuestions)
+          ? (rec.input as any).openQuestions
+          : [];
+        for (const q of openQuestions) {
+          if (!q || typeof q !== 'object') continue;
+          const questionId = String(q.questionId ?? '').trim();
+          if (!questionId) continue;
+          openQuestionEntries.push({
+            questionId,
+            contentHash: String(q.contentHash ?? ''),
+            status: 'open',
+            askedBy: 'quality',
+            askedAt: Date.now(),
+            updatedAt: Date.now(),
+            reopenCount: 0,
+            resumeId: state.runId,
+            relatedRequirementId: q.relatedRequirementId ? String(q.relatedRequirementId) : undefined,
+            relatedCaseId: q.relatedCaseId ? String(q.relatedCaseId) : undefined,
+          });
+        }
+      }
+
       return {
         finalTestCases: validated.finalTestCases as FinalTestCaseContract[],
-coverageMatrix: computedCoverageMatrix,
+        coverageMatrix: computedCoverageMatrix,
         skillCalls: toSkillCallRecords(agentName, toolCallRecords),
         phase: 'final-review' as const,
+        questionLedger: openQuestionEntries,
       };
     } catch (err: any) {
       observer?.onError?.(agentName, err);

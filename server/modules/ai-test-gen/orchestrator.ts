@@ -577,11 +577,23 @@ export class Orchestrator {
       // L2 累积：按 requirementId 分组 of 覆盖摘要
       const accumulatedCoverage = new CoverageIndex();
 
-      // 如果指定了参考的其他 Runs，则从其历史中提取已生成的 test conditions 和 finalTestCases，避免生成重复用例
+      // 如果指定了参考的其他 Runs，则从其历史中提取已生成的 test conditions 和 finalTestCases，避免生成重复用例。
+      // 项目隔离（设计 §7.2 S1）：只允许引用当前项目的历史 run；跨项目或不存在 → 跳过并告警
+      // （不中断生成：referenceRunIds 是参考输入而非必需输入）。
       if (params.referenceRunIds && params.referenceRunIds.length > 0) {
+        const seenRefIds = new Set<string>();
         for (const refId of params.referenceRunIds) {
+          if (seenRefIds.has(refId)) continue;
+          seenRefIds.add(refId);
           try {
-            this.loadCoverageFromLogs(refId, accumulatedCoverage);
+            const refRun = pipelineRepo.getRun(refId);
+            if (!refRun || refRun.project_id !== projectId) {
+              const message = `Skip reference run ${refId}: not in current project`;
+              log.warn(message);
+              ctx.sendEvent('reference:skipped', { runId: refId, reason: 'not-in-current-project', message });
+              continue;
+            }
+            this.loadCoverageFromLogs(refId, accumulatedCoverage, undefined, projectId);
             log.info(`Loaded conditions+cases from reference run ${refId}`);
           } catch (e) {
             log.error(`Failed to load reference coverage from run ${refId}: ${e}`);
@@ -1367,26 +1379,47 @@ export class Orchestrator {
     return { interrupted: false, keepSse: false };
   }
 
-  /** 从已完成的 analyst / quality agent logs 中合并累积覆盖（跨批次、跨运行去重）。 */
+  /**
+   * 从已完成的 analyst / quality agent logs 中合并累积覆盖（跨批次、跨运行去重）。
+   *
+   * 纵深防御（设计 §7.2 S2）：即使日志/持久化 state 已被旧版本污染（含他项目条目），
+   * 也只把 `expectedProjectId` 当前项目 requirementId 集合内的条目写入索引。
+   * `expectedProjectId` 缺省时不启用该过滤（兼容既有调用与旧测试）；
+   * 生产调用点均传入当前 run 的 projectId。
+   */
   private loadCoverageFromLogs(
     runId: string,
     coverage: CoverageIndex,
     beforeBatch?: number,
+    expectedProjectId?: string,
   ): void {
     const isEligible = (logEntry: any): boolean =>
       logEntry.status === 'COMPLETED'
       && (beforeBatch === undefined || logEntry.batch < beforeBatch);
+    // 仅查询一次：列出当前项目 requirementId 集合（而非每批每次查询）。
+    let ownedRequirementIds: Set<string> | undefined;
+    if (expectedProjectId) {
+      ownedRequirementIds = new Set(
+        requirementRepo.listByProject(expectedProjectId).map((requirement) => requirement.id),
+      );
+    }
+    const isOwned = (requirementId: unknown): boolean =>
+      !ownedRequirementIds || (typeof requirementId === 'string' && ownedRequirementIds.has(requirementId));
     const analystLogs = pipelineRepo.getAgentLogs(runId, 'test_analyst');
     for (const logEntry of analystLogs.filter(isEligible)) {
       const tcs: any[] = logEntry.output_data?.approvedConditions ?? logEntry.output_data?.testConditions ?? [];
       for (const tc of tcs) {
+        if (!isOwned(tc.requirementId)) continue;
         if (tc.id && tc.condition && tc.requirementId) coverage.addCondition(tc);
       }
     }
     const qualityLogs = pipelineRepo.getAgentLogs(runId, 'quality_manager');
     for (const logEntry of qualityLogs.filter(isEligible)) {
       const cases: any[] = logEntry.output_data?.finalTestCases ?? [];
-      for (const tc of cases) coverage.addCase(tc);
+      for (const tc of cases) {
+        if (!isOwned(tc.requirementId)) continue;
+        coverage.addCase(tc);
+      }
     }
   }
 

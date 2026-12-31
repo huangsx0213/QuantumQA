@@ -125,6 +125,24 @@ export interface PreviousBatchCoverageSummary {
   caseCountByLevel: { component: number; integration: number };
 }
 
+/**
+ * §8 疑问生命周期条目。questionId + contentHash 幂等键；
+ * 状态机：open → deferred / answered / rejected / expired / auto_closed；
+ * reopenCount ≤ 10，仅审核者动作迁移。
+ */
+export interface QuestionLedgerEntry {
+  questionId: string;
+  contentHash: string;
+  status: 'open' | 'deferred' | 'answered' | 'rejected' | 'expired' | 'auto_closed';
+  askedBy: 'user' | 'quality' | 'analyst' | 'designer';
+  askedAt: number;
+  updatedAt: number;
+  reopenCount: number;
+  resumeId: string;
+  relatedRequirementId?: string;
+  relatedCaseId?: string;
+}
+
 export const TestGenStateAnnotation = Annotation.Root({
   // === Run Identity ===
   projectId: Annotation<string>,
@@ -195,6 +213,21 @@ export const TestGenStateAnnotation = Annotation.Root({
 
   // === Phase Tracking ===
   phase: Annotation<Phase>,
+
+  // === Question Ledger (§8 疑问生命周期) ===
+  // 每条疑问：questionId + contentHash 幂等键，状态机 open→deferred/answered/rejected/expired/auto_closed，
+  // reopenCount ≤ 10。仅审核者动作迁移；quality 的 emit_review.openQuestions 只能提新 open（askedBy:'quality'），
+  // 不得改旧疑问状态。由 emit/质量环节写入，状态机在服务端确定性代码中重判。
+  questionLedger: Annotation<QuestionLedgerEntry[]>({
+    reducer: (current, update) => {
+      const byId = new Map<string, QuestionLedgerEntry>();
+      for (const e of [...current, ...update]) {
+        byId.set(e.questionId, e);
+      }
+      return [...byId.values()];
+    },
+    default: () => [],
+  }),
 });
 
 export type TestGenState = typeof TestGenStateAnnotation.State;

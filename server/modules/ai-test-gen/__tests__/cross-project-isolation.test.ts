@@ -19,7 +19,7 @@ const mockRequirementRepo = vi.hoisted(() => ({
 const mockPipelineRepo = vi.hoisted(() => ({
   getRun: vi.fn(),
   getRunState: vi.fn(() => null),
-  getAgentLogs: vi.fn(() => []),
+  getAgentLogs: vi.fn((_runId?: string, _agent?: string) => []),
   getProviderConfigByName: vi.fn(() => undefined),
   getActiveProviderConfig: vi.fn(() => undefined),
   updateModelInfo: vi.fn(),

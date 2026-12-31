@@ -59,7 +59,7 @@ const emitReviewArgsSchema = z.object({
   // §8.3：quality 提新疑问时 askedBy 必须是 'quality'（质量环节自身提问）；
   // 不允许通过 emit_review 把旧疑问标记为 answered/rejected（仅审核者动作迁移）。
   for (const q of val.openQuestions) {
-    if (q.askedBy === 'quality' && q.status !== undefined) {
+    if (q.askedBy === 'quality' && (q as any).status !== undefined) {
       // schema 默认不包含 status，质量环节只能提新 open，不改旧状态
     }
   }

@@ -8,6 +8,7 @@ import { Worker } from 'node:worker_threads';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { runMigrations } from '../../../migrations/index.ts';
 import { applyHtmlKnowledgeSchema } from '../../../migrations/010_add_test_gen_html_knowledge.ts';
 import { ConflictError } from '../../../shared/http/errors.ts';
 import {
@@ -162,6 +163,7 @@ describe('Test Gen deletion lifecycle', () => {
   let repository: TestGenRepository;
 
   beforeEach(() => {
+    runMigrations();
     database = makeDatabase();
     repository = new TestGenRepository(database);
   });

@@ -94,6 +94,7 @@ describe('Legacy Result Semantics', () => {
       assertionLogs: [
         {
           status: 'PASS',
+          level: 'success',
           message: 'API_STATUS equals 401',
         },
       ],
@@ -160,6 +161,7 @@ describe('Legacy Result Semantics', () => {
       assertionLogs: [
         {
           status: 'FAIL',
+          level: 'error',
           message: '❌ Expected 200 but received 500',
         },
       ],

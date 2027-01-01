@@ -276,6 +276,7 @@ interface SavedConfig {
   mode: 'auto' | 'interactive';
   showApprovedOnly: boolean;
   selectedModel: string;
+  selectedProviderName: string;
   modelName: string;
   useCache: boolean;
   reasoningEffort?: string;
@@ -300,6 +301,7 @@ const defaultConfig: SavedConfig = {
   mode: 'auto',
   showApprovedOnly: true,
   selectedModel: '',
+  selectedProviderName: '',
   modelName: '',
   useCache: false,
 };

@@ -60,7 +60,7 @@ async function executeModuleStep(
   depth: number,
   indent: string,
   onEnvVarExtracted?: (name: string, value: string) => void,
-): Promise<void> {
+): Promise<{ hasSoftFailure: boolean }> {
   if (depth >= MAX_MODULE_DEPTH) {
     throw new Error(`Max module depth (${MAX_MODULE_DEPTH}) exceeded — possible infinite recursion`);
   }
@@ -96,11 +96,12 @@ async function executeWaitStep(
   context: IVariableContext,
   logger: IExecutionLogger,
   indent: string,
-): Promise<void> {
+): Promise<{ hasSoftFailure: boolean }> {
   const ms = parseInt(context.interpolate(step.data || '1000'), 10) || 1000;
   logger.log({ stepId: step.id, status: 'RUNNING', message: `${indent}⏳ Waiting ${ms}ms` });
   await new Promise(resolve => setTimeout(resolve, ms));
   logger.log({ stepId: step.id, status: 'PASS', message: `${indent}✅ Wait completed` });
+  return { hasSoftFailure: false };
 }
 
 async function executeApiStepAction(
@@ -111,7 +112,7 @@ async function executeApiStepAction(
   deps: ExecutorDeps,
   indent: string,
   onEnvVarExtracted?: (name: string, value: string) => void,
-): Promise<void> {
+): Promise<{ hasSoftFailure: boolean }> {
   const resolvedTarget = context.interpolate(step.target || '');
   logger.log({
     stepId: step.id,
@@ -125,7 +126,7 @@ async function executeApiStepAction(
     result = await deps.executeApiStep(step, context, payload.assets, payload.request.environment, logger, indent, onEnvVarExtracted);
 
     const statusAssertion = step.assertions?.find(a => a.source === 'API_STATUS');
-    const statusAssertionPassed = Boolean(statusAssertion && !result.assertionLogs.some(log => log.source === 'API_STATUS' && log.status === 'FAIL'));
+    const statusAssertionPassed = Boolean(statusAssertion && !result.assertionLogs.some(log => log.message.includes('API_STATUS') && log.status === 'FAIL'));
     const isSuccess = statusAssertionPassed || (result.status >= 200 && result.status < 400);
 
     logger.log({
@@ -209,7 +210,7 @@ async function executeUiStepAction(
   uiExecutor: IUiExecutor,
   indent: string,
   onEnvVarExtracted?: (name: string, value: string) => void,
-): Promise<void> {
+): Promise<{ hasSoftFailure: boolean }> {
   let uiResult: {
     durationMs: number;
     screenshot?: string;

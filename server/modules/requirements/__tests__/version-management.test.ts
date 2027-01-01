@@ -4,12 +4,15 @@ import path from 'node:path';
 import { requirementRepo } from '../repository.ts';
 import { db } from '../../../shared/db/client.ts';
 import { randomId } from '../../../shared/utils/index.ts';
+import { runMigrations } from '../../../migrations/index.ts';
 
 describe('PRD Document Version Management & Cascade Deletion', () => {
   const testProjectId = 'proj-test-ver-mgmt';
   let tempFilePath: string | null = null;
 
   beforeEach(() => {
+    // Run migrations to ensure schema (including projects table) exists
+    runMigrations();
     // Ensure test project exists in database
     db.prepare(`
       INSERT OR IGNORE INTO projects (id, name, description)
